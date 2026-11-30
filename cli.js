@@ -165,6 +165,12 @@ async function hook(provider = 'codex') {
   if (Object.keys(output).length) console.log(JSON.stringify(output));
 }
 
+function activeChat() {
+  return process.env.CLAUDE_CODE_SESSION_ID
+    ? `claude:${process.env.CLAUDE_CODE_SESSION_ID}`
+    : process.env.CODEX_THREAD_ID;
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'hook' && (args.length === 0 || args[0] === 'claude')) return hook(args[0]);
@@ -192,12 +198,7 @@ async function main() {
         expect: { type: 'string' },
       },
     });
-    const session =
-      values.thread ??
-      chat ??
-      (process.env.CLAUDE_CODE_SESSION_ID
-        ? `claude:${process.env.CLAUDE_CODE_SESSION_ID}`
-        : process.env.CODEX_THREAD_ID);
+    const session = values.thread ?? chat ?? activeChat();
     if (!parseChat(session))
       throw new Error(
         'Run this from a linked agent or pass a Codex chat link or claude:<session-id>.',
@@ -209,6 +210,15 @@ async function main() {
       expect: values.expect,
     });
     console.log(`#${result.number} ${result.role} • ${result.status} • ${chatReference(result)}`);
+    return;
+  }
+  if (command === 'approve') {
+    const [pr, head, chat = activeChat()] = args;
+    if (!parsePR(pr) || !/^[a-f0-9]{40}$/i.test(head) || !parseChat(chat)) {
+      throw new Error('Usage: pr-chat approve <PR URL> <reviewed head SHA> [session reference]');
+    }
+    const result = await api('/api/approve', { pr, head, chat }, 90_000);
+    console.log(`${result.alreadyApproved ? 'Already approved' : 'Approved'} ${result.url}`);
     return;
   }
   if (command === 'unlink') {
@@ -233,7 +243,7 @@ async function main() {
     return;
   }
   console.log(
-    'pr-chat init [codex|claude|both]\npr-chat start\npr-chat link <PR URL> [session reference] [--worktree <path>]\npr-chat unlink <PR URL>\npr-chat list\npr-chat dashboard\npr-chat cutover',
+    'pr-chat init [codex|claude|both]\npr-chat start\npr-chat link <PR URL> [session reference] [--worktree <path>]\npr-chat approve <PR URL> <reviewed head SHA> [session reference]\npr-chat unlink <PR URL>\npr-chat list\npr-chat dashboard\npr-chat cutover',
   );
 }
 

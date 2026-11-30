@@ -9,7 +9,7 @@ I kept checking GitHub to see whether someone had responded to a review. The cha
 - **Your PRs.** Changes requested, comment-only reviews with a note, and new inline review comments from other people.
 - **PRs you review.** Review and re-review requests assigned to your GitHub account.
 
-Each watch starts with new activity after you link the PR. Approvals are silent and keep the watch open for another round. Closing or merging moves the link to History. You can stop a watch anytime.
+Each watch starts with new activity after you link the PR. Approvals are silent and keep the watch open for another round. Closing or merging moves the link to History. A merge also sends an archive-ready note to a reviewer chat linked to just that PR. You can check the chat and archive it yourself. You can stop a watch anytime.
 
 ## How it works
 
@@ -61,6 +61,8 @@ Review Relay creates the Codex chat, queues the first prompt with GPT-6.2 Sol, a
 Set **Review skill** to the name of a skill in your Codex or Claude Code user settings. The default is `pull-request-review`. Claude Code can also use the copy in your Codex settings. The skill sets the review format. If it’s missing, the built-in read-only prompt asks for a recommendation first, followed by a short explanation. The setting applies to new review chats and re-review prompts.
 
 New review chats appear in the **Delivery log**. Click **Open new review chat** to jump to Codex or copy the Claude Code command. The chat appears in your Codex project if its root matches the checkout you selected. Otherwise, look under **Tasks**.
+
+**Approve reviews with no findings** is off by default. Turn it on in **Settings → Review chats** to let a linked reviewer submit a 🏁 GitHub approval with an LLM disclosure after a clean review. Review Relay checks the current account, direct request, and exact reviewed commit before posting. Other review actions still need your approval.
 
 Fresh requests are checked on the same interval as linked PRs, even when linked PRs use a push relay. If a launch can’t be confirmed, check Settings for the PR number. You can link that review manually.
 

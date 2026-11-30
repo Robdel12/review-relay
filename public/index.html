@@ -168,6 +168,19 @@
           <small id="review-skill-help"
             >Use a local skill by name. If it’s missing, Review Relay uses the plain prompt.</small
           >
+          <label class="checkbox-label">
+            <input
+              type="checkbox"
+              name="approveCleanReviews"
+              id="approve-clean-reviews"
+              aria-describedby="approval-help"
+            >
+            Approve reviews with no findings
+          </label>
+          <small id="approval-help"
+            >Lets the linked reviewer post a 🏁 approval with disclosure on the exact commit it
+            reviewed.</small
+          >
           <p class="dialog-copy" id="discovery-status" role="status"></p>
           <small id="discovery-last-check" hidden></small>
           <p class="error" role="alert"></p>

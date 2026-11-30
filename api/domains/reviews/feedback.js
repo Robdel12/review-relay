@@ -1,24 +1,29 @@
 export const prURL = (link) => `https://github.com/${link.repo}/pull/${link.number}`;
 
-function reviewInstructions(skill) {
-  const readOnly =
-    'Keep the review read-only. Give me your recommendation in this chat. Wait for my approval before posting or making changes on GitHub.';
-  if (skill) return readOnly;
-  return `${readOnly} Start with **Approve** if the PR is ready to merge, **Request changes** for a merge blocker, or **Hold off** if there isn’t enough evidence to decide. Then briefly explain why and what you checked.`;
+function reviewInstructions(url, skill, approveCleanReviews) {
+  const permission = approveCleanReviews
+    ? `Keep the review read-only and give me your recommendation in chat. If you completed the review with zero findings and recommend **Approve**, I authorize a 🏁 GitHub approval through \`pr-chat approve '${url}' <reviewed-head-sha>\`. Use the full SHA you actually reviewed.${skill ? ' Follow the review skill’s pre-post checks.' : ''} If the command fails, report why in chat. Wait for my approval before any other GitHub action.`
+    : 'Keep the review read-only. Give me your recommendation in this chat. Wait for my approval before posting or making changes on GitHub.';
+  if (skill) return permission;
+  return `${permission} Start with **Approve** if the PR is ready to merge, **Request changes** for a merge blocker, or **Hold off** if there isn’t enough evidence to decide. Then briefly explain why and what you checked.`;
 }
 
-export function firstReviewMessage(link, skill) {
-  return `Please review ${prURL(link)}. Confirm GitHub still requests my review. ${reviewInstructions(skill)}`;
+export function firstReviewMessage(link, skill, approveCleanReviews) {
+  const url = prURL(link);
+  return `Please review ${url}. Confirm GitHub still requests my review. ${reviewInstructions(url, skill, approveCleanReviews)}`;
 }
 
 export function skillInstruction(skill) {
   return skill ? `Read and follow the ${skill.name} skill at ${JSON.stringify(skill.path)}. ` : '';
 }
 
-export function chatMessage(link, events, skill) {
+export function chatMessage(link, events, skill, approveCleanReviews) {
   const url = prURL(link);
+  if (events.some((event) => event.kind === 'archive-ready')) {
+    return `GitHub merged ${url}. Let me know this review chat is okay to archive once I’ve checked it. Leave the chat open for me to archive.`;
+  }
   if (link.role === 'reviewer') {
-    return `GitHub requested my review on ${url}. ${skillInstruction(skill)}Confirm the review is still requested. Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${reviewInstructions(skill)}`;
+    return `GitHub requested my review on ${url}. ${skillInstruction(skill)}Confirm the review is still requested. Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${reviewInstructions(url, skill, approveCleanReviews)}`;
   }
   const references = [
     ...new Set(

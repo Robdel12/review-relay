@@ -119,7 +119,70 @@ export function createGitHub(gh) {
     return pr;
   }
 
+  async function approveReview(link, head, authorize) {
+    const endpoint = `repos/${link.repo}/pulls/${link.number}`;
+    const me = await api('user');
+    if (me.login?.toLowerCase() !== link.login) {
+      throw new InputError('The GitHub CLI account changed.', 409);
+    }
+    const reviews = await api(`${endpoint}/reviews?per_page=100`, true);
+    const ownReviews = reviews.filter((review) => review.user?.login?.toLowerCase() === link.login);
+    const latest = ownReviews.findLast(
+      (review) =>
+        review.commit_id === head && ['APPROVED', 'CHANGES_REQUESTED'].includes(review.state),
+    );
+    const pr = await api(endpoint);
+    if (pr.number !== link.number || pr.state !== 'open' || pr.draft || pr.head?.sha !== head) {
+      throw new InputError('The PR is no longer open on the reviewed commit.', 409);
+    }
+    if (latest?.state === 'APPROVED' && Number.isSafeInteger(latest.id)) {
+      return { url: `${prURL(link)}#pullrequestreview-${latest.id}`, alreadyApproved: true };
+    }
+    if (
+      !pr.user?.login ||
+      pr.user.login.toLowerCase() === link.login ||
+      !pr.requested_reviewers?.some((person) => person.login?.toLowerCase() === link.login) ||
+      ownReviews.some((review) => review.state === 'PENDING')
+    ) {
+      throw new InputError(
+        'The PR needs a direct review request and no pending draft review.',
+        409,
+      );
+    }
+    await authorize();
+    const body = '🏁\n\nThis review was prepared and posted by an LLM on my behalf.';
+    const { stdout } = await run(
+      gh,
+      [
+        'api',
+        '--hostname',
+        'github.com',
+        `${endpoint}/reviews`,
+        '--method',
+        'POST',
+        '--raw-field',
+        'event=APPROVE',
+        '--raw-field',
+        `commit_id=${head}`,
+        '--raw-field',
+        `body=${body}`,
+      ],
+      { timeout: 15_000 },
+    );
+    const posted = JSON.parse(stdout);
+    if (
+      posted.state !== 'APPROVED' ||
+      posted.commit_id !== head ||
+      posted.body !== body ||
+      posted.user?.login?.toLowerCase() !== link.login ||
+      !Number.isSafeInteger(posted.id)
+    )
+      throw new Error('GitHub did not confirm the approval');
+    return { url: `${prURL(link)}#pullrequestreview-${posted.id}`, alreadyApproved: false };
+  }
+
   return Object.freeze({
+    approveReview,
     async metadata(fields) {
       const [pr, me] = await Promise.all([
         run(

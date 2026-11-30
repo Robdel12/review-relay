@@ -121,8 +121,16 @@ export const reviewDiscovery = mutation(
     cwd: z.string().optional(),
     repo: z.string().optional(),
     skill: z.string().optional(),
+    approveCleanReviews: z.boolean().optional(),
   }),
   (reviews, body) => reviews.discovery.configure(body),
+);
+
+export const approve = mutation(
+  '/api/approve',
+  'Approve a clean review on the exact reviewed commit',
+  z.object({ pr: z.string(), chat: z.string(), head: z.string().regex(/^[a-f0-9]{40}$/i) }),
+  (reviews, body) => reviews.approve(body),
 );
 
 export const pair = mutation(

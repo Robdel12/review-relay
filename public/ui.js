@@ -7,6 +7,7 @@ const activity = {
   'review-started': 'Open new review chat',
   'review-queued': 'Open new review chat',
   merged: 'Pull request merged',
+  'archive-ready': 'Review chat ready to archive',
   closed: 'Pull request closed',
 };
 const dates = new Intl.DateTimeFormat(undefined, {
@@ -302,6 +303,7 @@ function openSettings(showRelay = false) {
   $('review-cwd').value = state?.reviewDiscovery?.cwd ?? '';
   $('review-repo').value = state?.reviewDiscovery?.repo ?? '';
   $('review-skill').value = state?.reviewSkill ?? '';
+  $('approve-clean-reviews').checked = state?.approveCleanReviews ?? false;
   $('discovery-options').open = !showRelay && Boolean(state?.reviewDiscovery);
   syncDiscoveryFields();
   $('settings-dialog').showModal();
@@ -339,7 +341,10 @@ form('link-form', '/api/links', 'Pull request linked.');
 form('poll-form', '/api/polling', 'Polling interval saved.', (form) => ({
   minutes: form.elements.minutes.valueAsNumber,
 }));
-form('discovery-form', '/api/review-discovery', 'Review chat settings saved.');
+form('discovery-form', '/api/review-discovery', 'Review chat settings saved.', (form) => ({
+  ...Object.fromEntries(new FormData(form)),
+  approveCleanReviews: form.elements.approveCleanReviews.checked,
+}));
 form('relay-form', '/api/pair', 'Connecting to the relay.');
 const stream = new EventSource('/stream');
 stream.onmessage = (event) => render(JSON.parse(event.data));

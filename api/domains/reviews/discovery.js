@@ -94,13 +94,14 @@ export function createDiscovery({
     return { ...checkout, login, provider };
   }
 
-  async function configure({ skill, ...target }) {
+  async function configure({ skill, approveCleanReviews, ...target }) {
     const selectedSkill = skill === undefined ? undefined : skill.trim() || defaultReviewSkill;
     if (selectedSkill && !skillName.test(selectedSkill)) {
       throw new InputError('Enter a skill name using letters, numbers, hyphens, or underscores.');
     }
     const next = await discoveryTarget(target);
     const targetChanged = await store.transaction(async (rows) => {
+      if (approveCleanReviews !== undefined) await rows.setApproveCleanReviews(approveCleanReviews);
       if (selectedSkill && selectedSkill !== (await rows.reviewSkill())) {
         await rows.setReviewSkill(selectedSkill);
       }
@@ -121,21 +122,24 @@ export function createDiscovery({
 
     const created = Date.now();
     const id = randomUUID();
-    const selectedSkill = await store.transaction(async (rows) => {
+    const preferences = await store.transaction(async (rows) => {
       if (!sameConfiguration(await preference(rows), config)) return false;
       if (!(await rows.hasWatchCapacity()) || (await rows.trackedReview(fields))) {
         return false;
       }
       await rows.addReviewStart({ ...fields, created, status: 'starting' });
-      return rows.reviewSkill();
+      return {
+        skillName: await rows.reviewSkill(),
+        approveCleanReviews: await rows.approveCleanReviews(),
+      };
     });
-    if (!selectedSkill) return null;
+    if (!preferences) return null;
 
     try {
       const { thread, attachId } = await agents.startReview({
         provider,
         cwd,
-        skillName: selectedSkill,
+        ...preferences,
         title: `🔎 PR: ${pr.title} (#${number})`,
         pullRequest: fields,
       });

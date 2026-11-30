@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { defaultReviewSkill, normalizeLink, uuid } from '../../../protocol.js';
 
+const approvalKey = 'approve-clean-reviews';
 const reviewSkillKey = 'review-skill';
 const deliveryModeKey = 'delivery-mode';
 export const maxActiveWatches = 100;
@@ -25,6 +26,8 @@ function queries(db) {
     set,
     deliveryMode: async () => (await setting(deliveryModeKey)) ?? 'polling',
     setDeliveryMode: (mode) => set(deliveryModeKey, mode),
+    approveCleanReviews: async () => (await setting(approvalKey)) === '1',
+    setApproveCleanReviews: (enabled) => set(approvalKey, enabled ? '1' : '0'),
     reviewSkill: async () => (await setting(reviewSkillKey)) ?? defaultReviewSkill,
     setReviewSkill: (name) => set(reviewSkillKey, name),
     async trackedReview(fields) {
@@ -49,6 +52,13 @@ function queries(db) {
     setAttachId: (id, attach_id) => watches().where({ id }).update({ attach_id }),
     addWatch: (watch) => watches().insert(watch).onConflict().ignore(),
     watch: (id) => watches().where({ id }).first(),
+    async singlePRChat({ provider, thread, repo, number }) {
+      const other = await watches()
+        .where({ provider, thread })
+        .whereNot((query) => query.where({ repo, number }))
+        .first('id');
+      return !other;
+    },
     openWatch: (repo, number) => activeWatches().where({ repo, number }).first(),
     openWatches: () => activeWatches().orderBy('created', 'desc'),
     hasOpenWatches: async () => Boolean(await activeWatches().first('id')),
@@ -98,8 +108,13 @@ function queries(db) {
         .where({
           'links.provider': 'claude',
           'links.thread': thread,
-          'links.status': 'open',
           'events.status': 'pending',
+        })
+        .where((query) => {
+          query.where('links.status', 'open').orWhere({
+            'links.status': 'merged',
+            'events.kind': 'archive-ready',
+          });
         })
         .select('events.*')
         .orderBy('events.received')

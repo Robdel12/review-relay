@@ -508,6 +508,56 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       view.links.some((link) => link.number === 2 && link.status === 'stopped'),
     );
     assert.equal(history.links.find((link) => link.number === 2).thread, reviewerChat);
+
+    assert.equal((await setPolling(1)).status, 200);
+    const singleReviewer = randomUUID();
+    const sharedReviewer = randomUUID();
+    for (const [number, thread] of [
+      [10, singleReviewer],
+      [12, sharedReviewer],
+      [14, sharedReviewer],
+    ]) {
+      github.pulls[number] = pull(number);
+      github.timeline[number] = [];
+      await publish();
+      await link(`https://github.com/${repo}/pull/${number}`, thread);
+    }
+    for (const number of [4, 10, 12]) {
+      github.pulls[number] = {
+        ...pull(number),
+        state: 'closed',
+        merged: true,
+        closed_at: new Date().toISOString(),
+      };
+    }
+    await publish();
+    await stop();
+    await start();
+    const merged = await waitFor(
+      (view) =>
+        hasEvent(view, 4, 'archive-ready', 'pending') &&
+        hasEvent(view, 10, 'archive-ready', 'queued') &&
+        hasEvent(view, 12, 'merged', 'archived'),
+    );
+    assert.deepEqual(
+      merged.events
+        .filter(({ kind }) => kind === 'archive-ready')
+        .map(({ number }) => number)
+        .sort((a, b) => a - b),
+      [4, 10],
+    );
+    assert.equal(merged.links.find(({ number }) => number === 14).status, 'open');
+    const archivePrompts = (await readFile(deliveries, 'utf8'))
+      .trim()
+      .split('\n')
+      .map(JSON.parse)
+      .filter(({ message }) => message.startsWith('GitHub merged'));
+    assert.equal(archivePrompts.length, 1);
+    assert.equal(archivePrompts[0].chat, singleReviewer);
+    assert.match(archivePrompts[0].message, /okay to archive.*Leave the chat open for me/);
+    const archiveContext = JSON.parse(hook(claudeReviewer, 'SessionStart')).hookSpecificOutput;
+    assert.match(archiveContext.additionalContext, /GitHub merged .*\/pull\/4.*okay to archive/);
+    assert.equal(hook(claudeReviewer, 'SessionStart'), '');
   } finally {
     if (app) await stop();
   }

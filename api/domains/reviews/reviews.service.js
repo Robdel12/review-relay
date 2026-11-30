@@ -1,3 +1,4 @@
+import { createApproval } from './approval.js';
 import { createDiscovery } from './discovery.js';
 import { createInbox } from './inbox.js';
 import { InputError } from './input-error.js';
@@ -26,7 +27,10 @@ export function createReviewsService({
       })),
       events: (await rows.dashboardDeliveries()).map(({ watchStatus, ...event }) => ({
         ...event,
-        canRetry: watchStatus === 'open' && isRetryable(event.status),
+        canRetry:
+          (watchStatus === 'open' ||
+            (watchStatus === 'merged' && event.kind === 'archive-ready')) &&
+          isRetryable(event.status),
       })),
       delivery: {
         mode: await rows.deliveryMode(),
@@ -36,6 +40,7 @@ export function createReviewsService({
       },
       reviewDiscovery: await discovery.view(rows),
       reviewSkill: await rows.reviewSkill(),
+      approveCleanReviews: await rows.approveCleanReviews(),
       relay: { ...relay.view(), url: (await rows.setting('relay-url')) ?? null },
     }));
   const changed = () => void dashboard.publish(view);
@@ -175,6 +180,7 @@ export function createReviewsService({
 
   return Object.freeze({
     ...watches,
+    approve: createApproval({ store, github }),
     retryDelivery: inbox.retryDelivery,
     takeClaudeFeedback: inbox.takeClaudeFeedback,
     view,

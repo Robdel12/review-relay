@@ -88,10 +88,17 @@ export function createAgents({
     return { thread: session.sessionId, attachId };
   }
 
-  async function startReview({ provider, cwd, title, pullRequest, skillName }) {
+  async function startReview({
+    provider,
+    cwd,
+    title,
+    pullRequest,
+    skillName,
+    approveCleanReviews,
+  }) {
     const model = reviewModels[provider];
     const skill = reviewSkill(provider, skillName);
-    const prompt = firstReviewMessage(pullRequest, skill);
+    const prompt = firstReviewMessage(pullRequest, skill, approveCleanReviews);
     if (provider !== 'codex') return startClaudeReview({ cwd, title, prompt, skill, model });
     return prepareCodexReview({
       codex,

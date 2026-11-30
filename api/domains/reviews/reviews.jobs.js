@@ -63,8 +63,8 @@ export const dispatchFeedback = defineJob({
         const at = Date.now();
         const batch = await reviews.nextBatch(at);
         if (!batch) break;
-        const { watch, events, message } = batch;
-        if (watch.status !== 'open') {
+        const { watch, events, eligible, message } = batch;
+        if (!eligible) {
           await reviews.recordAttempt(watch.id, events, { type: 'cancelled' });
           continue;
         }
@@ -81,10 +81,9 @@ export const dispatchFeedback = defineJob({
         }
         await reviews.recordAttempt(watch.id, events, outcome);
         if (outcome.type === 'accepted') {
-          await jobs.enqueue(notifyAgent, {
-            id: watch.id,
-            reason: watch.role === 'reviewer' ? 'codex-requested' : 'codex-feedback',
-          });
+          let reason = watch.role === 'reviewer' ? 'codex-requested' : 'codex-feedback';
+          if (events[0].kind === 'archive-ready') reason = 'archive-ready';
+          await jobs.enqueue(notifyAgent, { id: watch.id, reason });
         }
         reviews.changed();
       }
@@ -95,6 +94,7 @@ export const dispatchFeedback = defineJob({
 });
 
 const notifications = Object.freeze({
+  'archive-ready': 'The PR merged. Check the review chat when you’re ready to archive it.',
   'claude-feedback': 'New GitHub feedback. Resume the linked Claude Code session.',
   'claude-requeued': 'GitHub feedback was requeued. Resume the linked Claude Code session.',
   'review-started': 'GitHub requested your review. Open Review Relay to attach to Claude Code.',
@@ -109,7 +109,8 @@ export const notifyAgent = defineJob({
   state: state.derived({ from: ['links'] }),
   async run({ services: { reviews }, input, logger }) {
     const link = await reviews.watchForNotice(input.id);
-    if (link?.status !== 'open') return;
+    const archiveNote = input.reason === 'archive-ready';
+    if (link?.status !== (archiveNote ? 'merged' : 'open')) return;
 
     let message =
       input.reason === 'review-started' && link.provider === 'codex'
@@ -118,7 +119,7 @@ export const notifyAgent = defineJob({
     if (link.provider === 'codex') {
       try {
         await reviews.agents.openCodex(link);
-        message = 'Queued in Codex. Follow along in the linked chat.';
+        if (!archiveNote) message = 'Queued in Codex. Follow along in the linked chat.';
       } catch {
         logger.warn('codex.open.failed', { number: link.number });
       }
