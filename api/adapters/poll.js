@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 import { normalizeEvent } from '../../protocol.js';
+import { hasDirectReviewRequest, latestDirectReviewRequest } from './review-requests.js';
+
+const commitSha = /^[a-f0-9]{40}$/i;
+const submittedStates = ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'];
 
 function deliveryId(linkId, key) {
   const hash = createHash('sha256').update(`${linkId}:${key}`).digest('hex');
@@ -36,44 +40,32 @@ export async function pollLink(link, api, previous = new Set()) {
       },
     ];
   }
-  if (
-    link.role === 'reviewer' &&
-    (pull.draft ||
-      !pull.requested_reviewers?.some((person) => person.login?.toLowerCase() === link.login))
-  )
-    return result;
+  const reviewing = link.role === 'reviewer';
+  if (reviewing && (pull.draft || !hasDirectReviewRequest(pull, link.login))) return result;
 
   const timeline = await api(
     `repos/${link.repo}/issues/${link.number}/timeline?per_page=100`,
     true,
   );
-  if (link.role === 'reviewer') {
-    const request = timeline.findLast(
-      (event) =>
-        event.event === 'review_requested' &&
-        event.requested_reviewer?.login?.toLowerCase() === link.login,
-    );
+  if (reviewing) {
+    const request = latestDirectReviewRequest(timeline, link.login);
     if (!request) return result;
     const requestedAt = Date.parse(request.created_at);
     if (!Number.isFinite(requestedAt)) return result;
 
     const reviews = await api(`${endpoint}/reviews?per_page=100`, true);
     const current = await api(endpoint);
-    if (
-      current.state !== 'open' ||
-      current.draft ||
-      !current.requested_reviewers?.some((person) => person.login?.toLowerCase() === link.login)
-    ) {
+    if (current.state !== 'open' || current.draft || !hasDirectReviewRequest(current, link.login)) {
       return result;
     }
-    const submitted = reviews.filter(
+    const reviewsSinceRequest = reviews.filter(
       (review) =>
         review.user?.login?.toLowerCase() === link.login &&
-        ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'].includes(review.state) &&
+        submittedStates.includes(review.state) &&
         Date.parse(review.submitted_at) > requestedAt &&
-        /^[a-f0-9]{40}$/i.test(review.commit_id),
+        commitSha.test(review.commit_id),
     );
-    if (!submitted.length) {
+    if (!reviewsSinceRequest.length) {
       collect('pull_request', 'review_requested', `request/${request.id}`, request.created_at, {
         pull_request: current,
         requested_reviewer: request.requested_reviewer,
@@ -82,11 +74,11 @@ export async function pollLink(link, api, previous = new Set()) {
     }
 
     const head = current.head?.sha;
-    if (
-      /^[a-f0-9]{40}$/i.test(head) &&
-      submitted.some((review) => Date.parse(review.submitted_at) >= link.created) &&
-      submitted.every((review) => review.commit_id !== head)
-    ) {
+    const reviewedSinceLinking = reviewsSinceRequest.some(
+      (review) => Date.parse(review.submitted_at) >= link.created,
+    );
+    const headAlreadyReviewed = reviewsSinceRequest.some((review) => review.commit_id === head);
+    if (commitSha.test(head) && reviewedSinceLinking && !headAlreadyReviewed) {
       result.push({
         kind: 'review-updated',
         head,

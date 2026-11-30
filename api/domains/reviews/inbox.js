@@ -34,21 +34,42 @@ function incoming(event, ready) {
   };
 }
 
+async function isSinglePRReview(rows, link) {
+  return link.role === 'reviewer' && rows.singlePRChat(link);
+}
+
 async function canDeliver(rows, link, event) {
   if (event.kind !== 'archive-ready') return link.status === 'open';
-  return link.status === 'merged' && link.role === 'reviewer' && (await rows.singlePRChat(link));
+  return link.status === 'merged' && isSinglePRReview(rows, link);
+}
+
+async function archiveWatch(rows, link, event) {
+  const { status } = await deliveryTransition(event, { type: 'archived' });
+  if (!(await rows.addDelivery({ ...event, status }))) return false;
+
+  await endWatch(rows, link.id, event.kind, event.received);
+  if (event.kind !== 'merged' || !(await isSinglePRReview(rows, link))) return false;
+
+  await rows.addDelivery({
+    ...event,
+    id: `${link.id}:${randomUUID()}`,
+    kind: 'archive-ready',
+    ready: Date.now(),
+  });
+  return true;
+}
+
+async function transitionBatch(rows, deliveries, transition) {
+  for (const event of deliveries) {
+    await rows.setDelivery(event.id, await deliveryTransition(event, transition));
+  }
 }
 
 export function createInbox({ store, batchMs, changed, scheduleDelivery, notify, reviewSkill }) {
   async function formatMessage(rows, link, events) {
-    const skill =
-      link.role === 'reviewer' ? reviewSkill(link.provider, await rows.reviewSkill()) : null;
-    return chatMessage(
-      link,
-      events,
-      skill,
-      link.role === 'reviewer' && (await rows.approveCleanReviews()),
-    );
+    if (link.role !== 'reviewer') return chatMessage(link, events, null, false);
+    const skill = reviewSkill(link.provider, await rows.reviewSkill());
+    return chatMessage(link, events, skill, await rows.approveCleanReviews());
   }
 
   async function receive(batch, { fromRelay = false } = {}) {
@@ -69,33 +90,16 @@ export function createInbox({ store, batchMs, changed, scheduleDelivery, notify,
         ids.push(event.id);
         const link = await rows.watch(event.link);
         if (link?.status !== 'open') continue;
-        const terminal = event.kind === 'merged' || event.kind === 'closed';
         if (feedbackKinds.includes(event.kind) && !event.ref) continue;
-        const status = terminal
-          ? (await deliveryTransition(event, { type: 'archived' })).status
-          : event.status;
-        const firstUnread =
-          !terminal && link.provider === 'claude' && !(await rows.pendingDelivery(link.id));
-        if (!(await rows.addDelivery({ ...event, status }))) continue;
-        if (firstUnread) unread.add(link.id);
-        if (!terminal) {
-          await rows.postponeNewDeliveries(event.ready, link.id);
+        if (event.kind === 'merged' || event.kind === 'closed') {
+          const queuedArchiveNote = await archiveWatch(rows, link, event);
+          if (queuedArchiveNote && link.provider === 'claude') archiveAlerts.push(link.id);
           continue;
         }
-        await endWatch(rows, link.id, event.kind, event.received);
-        if (
-          event.kind === 'merged' &&
-          link.role === 'reviewer' &&
-          (await rows.singlePRChat(link))
-        ) {
-          await rows.addDelivery({
-            ...event,
-            id: `${link.id}:${randomUUID()}`,
-            kind: 'archive-ready',
-            ready: Date.now(),
-          });
-          if (link.provider === 'claude') archiveAlerts.push(link.id);
-        }
+        const firstUnread = link.provider === 'claude' && !(await rows.pendingDelivery(link.id));
+        if (!(await rows.addDelivery(event))) continue;
+        if (firstUnread) unread.add(link.id);
+        await rows.postponeNewDeliveries(event.ready, link.id);
       }
       const alerts = [];
       for (const id of unread) {
@@ -116,25 +120,14 @@ export function createInbox({ store, batchMs, changed, scheduleDelivery, notify,
       for (const [id, events] of Map.groupBy(entries, (entry) => entry.link)) {
         const link = await rows.watch(id);
         if (!(await canDeliver(rows, link, events[0]))) {
-          for (const event of events) {
-            await rows.setDelivery(
-              event.id,
-              await deliveryTransition(event, { type: 'cancelled' }),
-            );
-          }
+          await transitionBatch(rows, events, { type: 'cancelled' });
           continue;
         }
         const message = await formatMessage(rows, link, events);
         length += message.length + 2;
         if (length > 8000) break;
         messages.push(message);
-        const at = Date.now();
-        for (const event of events) {
-          await rows.setDelivery(
-            event.id,
-            await deliveryTransition(event, { type: 'delivered', at }),
-          );
-        }
+        await transitionBatch(rows, events, { type: 'delivered', at: Date.now() });
       }
       return messages;
     });

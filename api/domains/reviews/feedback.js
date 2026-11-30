@@ -1,11 +1,23 @@
 export const prURL = (link) => `https://github.com/${link.repo}/pull/${link.number}`;
 
 function reviewInstructions(url, skill, approveCleanReviews) {
-  const permission = approveCleanReviews
-    ? `Keep the review read-only and give me your recommendation in chat. If you completed the review with zero findings and recommend **Approve**, I authorize a 🏁 GitHub approval through \`pr-chat approve '${url}' <reviewed-head-sha>\`. Use the full SHA you actually reviewed.${skill ? ' Follow the review skill’s pre-post checks.' : ''} If the command fails, report why in chat. Wait for my approval before any other GitHub action.`
-    : 'Keep the review read-only. Give me your recommendation in this chat. Wait for my approval before posting or making changes on GitHub.';
-  if (skill) return permission;
-  return `${permission} Start with **Approve** if the PR is ready to merge, **Request changes** for a merge blocker, or **Hold off** if there isn’t enough evidence to decide. Then briefly explain why and what you checked.`;
+  const instructions = approveCleanReviews
+    ? [
+        'Keep the review read-only and give me your recommendation in chat.',
+        `If you completed the review with zero findings and recommend **Approve**, I authorize a 🏁 GitHub approval through \`pr-chat approve '${url}' <reviewed-head-sha>\`.`,
+        'Use the full SHA you actually reviewed.',
+        skill && 'Follow the review skill’s pre-post checks.',
+        'If the command fails, report why in chat. Wait for my approval before any other GitHub action.',
+      ]
+    : [
+        'Keep the review read-only. Give me your recommendation in this chat. Wait for my approval before posting or making changes on GitHub.',
+      ];
+  if (!skill) {
+    instructions.push(
+      'Start with **Approve** if the PR is ready to merge, **Request changes** for a merge blocker, or **Hold off** if there isn’t enough evidence to decide. Then briefly explain why and what you checked.',
+    );
+  }
+  return instructions.filter(Boolean).join(' ');
 }
 
 export function firstReviewMessage(link, skill, approveCleanReviews) {

@@ -6,6 +6,7 @@ import { githubRepoFromRemote, loginName } from '../../protocol.js';
 import { prURL } from '../domains/reviews/feedback.js';
 import { InputError } from '../domains/reviews/input-error.js';
 import { pollLink } from './poll.js';
+import { hasDirectReviewRequest, latestDirectReviewRequest } from './review-requests.js';
 
 const run = promisify(execFile);
 
@@ -91,11 +92,7 @@ export function createGitHub(gh) {
 
   async function freshRequest({ repo, login, since }, number) {
     const timeline = await api(`repos/${repo}/issues/${number}/timeline?per_page=100`, true);
-    const requested = timeline.findLast(
-      (event) =>
-        event.event === 'review_requested' &&
-        event.requested_reviewer?.login?.toLowerCase() === login,
-    );
+    const requested = latestDirectReviewRequest(timeline, login);
     const requestedSinceEnabled = Date.parse(requested?.created_at) >= since;
     if (!requestedSinceEnabled) return null;
 
@@ -113,7 +110,7 @@ export function createGitHub(gh) {
       pr.state !== 'open' ||
       pr.draft ||
       pr.user?.login?.toLowerCase() === login ||
-      !pr.requested_reviewers?.some((person) => person.login?.toLowerCase() === login)
+      !hasDirectReviewRequest(pr, login)
     )
       return null;
     return pr;
@@ -141,7 +138,7 @@ export function createGitHub(gh) {
     if (
       !pr.user?.login ||
       pr.user.login.toLowerCase() === link.login ||
-      !pr.requested_reviewers?.some((person) => person.login?.toLowerCase() === link.login) ||
+      !hasDirectReviewRequest(pr, link.login) ||
       ownReviews.some((review) => review.state === 'PENDING')
     ) {
       throw new InputError(

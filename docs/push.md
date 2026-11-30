@@ -9,3 +9,5 @@ Polling works with your existing GitHub login. The optional Cloudflare relay hol
 5. After GitHub sends a signed delivery and all active links are subscribed, run `pr-chat cutover`.
 
 The relay stores PR and event IDs so it can replay deliveries. Chat IDs and worktree paths stay on your Mac. GitHub delivery history can be used to resend events that missed the relay.
+
+Push delivers explicit review requests. Catching new commits after a submitted review while the original request remains open requires polling.

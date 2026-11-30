@@ -81,7 +81,7 @@ pr-chat unlink https://github.com/owner/repo/pull/123
 
 Add `--worktree /absolute/path` if the PR has its own checkout. In the dashboard, **Open chat** opens Codex, and **Copy resume command** gives you the command to reopen a Claude Code session from its checkout.
 
-The **Delivery log** shows whether a follow-up is waiting, queued in Codex, handed to Claude Code, or failed. For an active watch, **Requeue** sends an accepted follow-up again and **Retry** attempts a failed delivery.
+The **Delivery log** shows whether a follow-up is waiting, queued in Codex, handed to Claude Code, or failed. **Queued** means Codex accepted the message. Open the chat to see whether the turn has started. **Requeue** sends an accepted follow-up again and **Retry** attempts a failed delivery. These actions are available for active watches and eligible archive reminders.
 
 ## Development
 
