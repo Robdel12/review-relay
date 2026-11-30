@@ -5,7 +5,8 @@ import { InputError } from './input-error.js';
 import { deliveryTransition } from './reviews.machine.js';
 import { endWatch } from './watches.js';
 
-const kinds = new Set(['review', 'comment', 'changes', 'requested', 'merged', 'closed']);
+const feedbackKinds = ['review', 'comment', 'changes', 'conversation-review'];
+const kinds = new Set([...feedbackKinds, 'requested', 'merged', 'closed']);
 
 function incoming(event, ready) {
   if (
@@ -69,7 +70,7 @@ export function createInbox({ store, batchMs, changed, scheduleDelivery, notify,
         const link = await rows.watch(event.link);
         if (link?.status !== 'open') continue;
         const terminal = event.kind === 'merged' || event.kind === 'closed';
-        if (['review', 'comment', 'changes'].includes(event.kind) && !event.ref) continue;
+        if (feedbackKinds.includes(event.kind) && !event.ref) continue;
         const status = terminal
           ? (await deliveryTransition(event, { type: 'archived' })).status
           : event.status;

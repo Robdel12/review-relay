@@ -335,6 +335,30 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
         hasEvent(view, 3, 'changes', 'pending') &&
         hasEvent(view, 4, 'requested', 'pending'),
     );
+    const conversation = (id, body, fields) => ({
+      id,
+      event: 'commented',
+      created_at: timestamp,
+      user: { login: 'colleague' },
+      author_association: 'MEMBER',
+      body,
+      ...fields,
+    });
+    github.timeline[1].push(
+      conversation(21, 'Thanks for the update.'),
+      conversation(22, 'Ship it.\n\n## REVISE\nAn old verdict quoted below the summary.'),
+      conversation(23, '# REVISE\n\nA change from an outside commenter.', {
+        author_association: 'NONE',
+      }),
+      conversation(24, '# REVISE\n\nA bot’s comment.', {
+        user: { login: 'automation[bot]', type: 'Bot' },
+      }),
+      conversation(25, '# REVISE\n\nMy own note.', { user: { login: 'rob' } }),
+      conversation(26, '# REVISE\n\n## Findings\nCover the empty case.'),
+    );
+    github.timeline[2].push(conversation(27, '# REVISE\n\nReviewer chats ignore this.'));
+    await publish();
+    await waitFor((view) => hasEvent(view, 1, 'conversation-review', 'queued'));
     github.comments[1].push({
       id: 15,
       created_at: new Date().toISOString(),
@@ -385,15 +409,24 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       /After pushing the verified fix.*Request re-review only from the GitHub authors of the linked changes-requested reviews whose feedback you addressed/,
     );
     assert.match(changesContext, /Skip anyone with a pending review request/);
+    const conversationContext = authorFollowUps.find((message) =>
+      message.includes('#issuecomment-26'),
+    );
+    assert.match(conversationContext, /Confirm the PR is open and ready for review/);
+    assert.match(
+      conversationContext,
+      /After pushing the verified fix.*PR conversation comments that explicitly request revisions whose feedback you addressed/,
+    );
     const inlineContext = authorFollowUps.find((message) => message.includes('#discussion_r15'));
     assert.match(inlineContext, /Leave review requests for me/);
     const feedbackLinks = Array.from(
-      authorMessages.matchAll(/#(?:pullrequestreview-\d+|discussion_r\d+)/g),
+      authorMessages.matchAll(/#(?:pullrequestreview-\d+|discussion_r\d+|issuecomment-\d+)/g),
       (match) => match[0],
     );
     assert.deepEqual(feedbackLinks.sort(), [
       '#discussion_r15',
       '#discussion_r16',
+      '#issuecomment-26',
       '#pullrequestreview-12',
       '#pullrequestreview-14',
     ]);

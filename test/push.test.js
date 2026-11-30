@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { WebSocketServer } from 'ws';
 import { startReviewRelay } from '../api/runtime.js';
+import { normalizeEvent } from '../protocol.js';
 
 test('the push relay can cut over, deliver a review once, and archive its watch', {
   timeout: 15_000,
@@ -138,11 +139,24 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       assert.deepEqual((await nextMessage('ack')).ids, [event.id]);
     }
 
+    const payload = {
+      action: 'created',
+      repository: { full_name: 'example/example' },
+      issue: { number: 1, state: 'open', pull_request: {} },
+      comment: {
+        id: 42,
+        user: { login: 'colleague' },
+        author_association: 'COLLABORATOR',
+        body: '## **Request changes**\r\n\r\nAdd coverage for an empty list.',
+      },
+    };
+    const issue = { number: 1, state: 'open' };
+    assert.equal(normalizeEvent('issue_comment', { ...payload, issue }, watch), null);
+    assert.equal(normalizeEvent('issue_comment', { ...payload, action: 'edited' }, watch), null);
     const review = {
+      ...normalizeEvent('issue_comment', payload, watch),
       id: `${watch.id}:${randomUUID()}`,
       link: watch.id,
-      kind: 'changes',
-      ref: 42,
       received: Date.now(),
     };
     await send(review);
@@ -160,7 +174,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     assert.equal(history.events.find((event) => event.kind === 'merged').status, 'archived');
     const sent = (await readFile(deliveries, 'utf8')).trim().split('\n').map(JSON.parse);
     assert.equal(sent.length, 1);
-    assert.match(sent[0], /pullrequestreview-42/);
+    assert.match(sent[0], /issuecomment-42/);
     await messages.return();
   } finally {
     await reader.cancel();

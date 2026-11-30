@@ -4,6 +4,7 @@ const activity = {
   review: 'New review',
   changes: 'Changes requested',
   requested: 'Review requested',
+  'conversation-review': 'Revisions requested in a comment',
   'review-started': 'Open new review chat',
   'review-queued': 'Open new review chat',
   merged: 'Pull request merged',

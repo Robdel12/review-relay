@@ -52,7 +52,10 @@ export function normalizeLink(link) {
 }
 
 export function normalizeEvent(type, payload, link) {
-  const pr = payload?.pull_request;
+  const pr =
+    type === 'issue_comment'
+      ? payload?.issue?.pull_request && payload.issue
+      : payload?.pull_request;
   if (payload?.repository?.full_name?.toLowerCase() !== link.repo || pr?.number !== link.number)
     return null;
   const { action } = payload;
@@ -72,6 +75,26 @@ export function normalizeEvent(type, payload, link) {
   const author = type === 'pull_request_review' ? payload.review?.user : payload.comment?.user;
   if (!author?.login || author.type === 'Bot' || author.login.toLowerCase() === link.login)
     return null;
+  if (type === 'issue_comment' && action === 'created') {
+    const comment = payload.comment;
+    if (
+      !Number.isSafeInteger(comment.id) ||
+      !['OWNER', 'MEMBER', 'COLLABORATOR'].includes(comment.author_association) ||
+      typeof comment.body !== 'string'
+    ) {
+      return null;
+    }
+    const verdict = comment.body
+      .trimStart()
+      .split(/\r?\n/, 1)[0]
+      .trim()
+      .replace(/^#{1,6}[ \t]+/, '')
+      .replace(/^(\*\*|__)(.+)\1$/, '$2')
+      .toLowerCase();
+    return ['revise', 'request changes'].includes(verdict)
+      ? { kind: 'conversation-review', ref: comment.id, head }
+      : null;
+  }
   const state = payload.review?.state;
   if (
     type === 'pull_request_review' &&

@@ -6,7 +6,7 @@ I kept checking GitHub to see whether someone had responded to a review. The cha
 
 ## What it watches
 
-- **Your PRs.** Changes requested, comment-only reviews with a note, and new inline review comments from other people.
+- **Your PRs.** Changes requested, comment-only reviews with a note, and new inline review comments from other people. PR conversation comments also count when a repository owner, member, or collaborator opens with **Revise** or **Request changes**.
 - **PRs you review.** Review and re-review requests assigned to your GitHub account.
 
 Each watch starts with new activity after you link the PR. Approvals are silent and keep the watch open for another round. Closing or merging moves the link to History. A merge also sends an archive-ready note to a reviewer chat linked to just that PR. You can check the chat and archive it yourself. You can stop a watch anytime.
@@ -19,7 +19,7 @@ Polling catches up once your Mac is awake and can reach GitHub. The next check r
 
 Review Relay queues follow-ups in the linked Codex chat and opens it in the background. You can stop or steer the turn in Codex. macOS keeps your foreground app in place, and Codex can switch its selected chat. Claude Code picks up waiting feedback when you resume the linked session or send your next prompt. With `terminal-notifier` installed, you also get a macOS notification when feedback arrives.
 
-For your own PR, the agent can fix feedback in a clean checkout, run focused tests, and commit and push the fixes to the PR branch. After pushing, it can request re-review from the reviewers whose requested changes it addressed. You handle replies and thread resolutions. For a PR you review, the agent checks what changed and drafts its findings in the session. Keep the dashboard on your Mac and use author watches with repositories and reviewers you trust.
+For your own PR, the agent can fix feedback in a clean checkout, run focused tests, and commit and push the fixes to the PR branch. After pushing, it can request re-review from someone whose explicit revision request it addressed, including requests made in the PR conversation. You handle replies and thread resolutions. For a PR you review, the agent checks what changed and drafts its findings in the session. Keep the dashboard on your Mac and use author watches with repositories and reviewers you trust.
 
 ### Watch lifecycle
 

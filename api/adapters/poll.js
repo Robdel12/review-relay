@@ -71,6 +71,12 @@ export async function pollLink(link, api, previous = new Set()) {
         review: { ...event, state: event.state.toLowerCase() },
       });
     }
+    if (event.event === 'commented') {
+      collect('issue_comment', 'created', `conversation/${event.id}`, event.created_at, {
+        issue: { ...pull, pull_request: {} },
+        comment: event,
+      });
+    }
   }
   const since = encodeURIComponent(new Date(link.created).toISOString());
   const comments = await api(`${endpoint}/comments?per_page=100&since=${since}`, true);

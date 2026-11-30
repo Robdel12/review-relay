@@ -16,7 +16,13 @@ async function acceptGitHubEvent(request, env) {
   const id = request.headers.get('X-GitHub-Delivery');
   if (
     !uuid.test(id) ||
-    !['ping', 'pull_request', 'pull_request_review', 'pull_request_review_comment'].includes(type)
+    ![
+      'ping',
+      'pull_request',
+      'pull_request_review',
+      'pull_request_review_comment',
+      'issue_comment',
+    ].includes(type)
   ) {
     return new Response(null, { status: 400 });
   }
@@ -119,7 +125,7 @@ export class Inbox extends DurableObject {
         .exec(
           'SELECT * FROM subscriptions WHERE repo = ? AND number = ?',
           repo,
-          payload.pull_request?.number ?? 0,
+          payload.pull_request?.number ?? payload.issue?.number ?? 0,
         )
         .toArray()[0];
       if (link) {
