@@ -36,7 +36,12 @@ export async function pollLink(link, api, previous = new Set()) {
       },
     ];
   }
-  if (pull.draft && link.role === 'reviewer') return result;
+  if (
+    link.role === 'reviewer' &&
+    (pull.draft ||
+      !pull.requested_reviewers?.some((person) => person.login?.toLowerCase() === link.login))
+  )
+    return result;
 
   const timeline = await api(
     `repos/${link.repo}/issues/${link.number}/timeline?per_page=100`,
@@ -49,18 +54,45 @@ export async function pollLink(link, api, previous = new Set()) {
         event.requested_reviewer?.login?.toLowerCase() === link.login,
     );
     if (!request) return result;
-    const key = `request/${request.id}`;
-    if (previous.has(key) || Date.parse(request.created_at) < link.created) return result;
+    const requestedAt = Date.parse(request.created_at);
+    if (!Number.isFinite(requestedAt)) return result;
 
+    const reviews = await api(`${endpoint}/reviews?per_page=100`, true);
     const current = await api(endpoint);
     if (
-      current.state === 'open' &&
-      !current.draft &&
-      current.requested_reviewers?.some((person) => person.login.toLowerCase() === link.login)
+      current.state !== 'open' ||
+      current.draft ||
+      !current.requested_reviewers?.some((person) => person.login?.toLowerCase() === link.login)
     ) {
-      collect('pull_request', 'review_requested', key, request.created_at, {
+      return result;
+    }
+    const submitted = reviews.filter(
+      (review) =>
+        review.user?.login?.toLowerCase() === link.login &&
+        ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'].includes(review.state) &&
+        Date.parse(review.submitted_at) > requestedAt &&
+        /^[a-f0-9]{40}$/i.test(review.commit_id),
+    );
+    if (!submitted.length) {
+      collect('pull_request', 'review_requested', `request/${request.id}`, request.created_at, {
         pull_request: current,
         requested_reviewer: request.requested_reviewer,
+      });
+      return result;
+    }
+
+    const head = current.head?.sha;
+    if (
+      /^[a-f0-9]{40}$/i.test(head) &&
+      submitted.some((review) => Date.parse(review.submitted_at) >= link.created) &&
+      submitted.every((review) => review.commit_id !== head)
+    ) {
+      result.push({
+        kind: 'review-updated',
+        head,
+        id: deliveryId(link.id, `rereview/${request.id}/${head}`),
+        link: link.id,
+        received: Date.now(),
       });
     }
     return result;

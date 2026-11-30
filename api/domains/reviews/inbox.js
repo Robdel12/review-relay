@@ -6,7 +6,7 @@ import { deliveryTransition } from './reviews.machine.js';
 import { endWatch } from './watches.js';
 
 const feedbackKinds = ['review', 'comment', 'changes', 'conversation-review'];
-const kinds = new Set([...feedbackKinds, 'requested', 'merged', 'closed']);
+const kinds = new Set([...feedbackKinds, 'requested', 'review-updated', 'merged', 'closed']);
 
 function incoming(event, ready) {
   if (

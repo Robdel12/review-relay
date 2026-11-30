@@ -23,7 +23,11 @@ export function chatMessage(link, events, skill, approveCleanReviews) {
     return `GitHub merged ${url}. Let me know this review chat is okay to archive once I’ve checked it. Leave the chat open for me to archive.`;
   }
   if (link.role === 'reviewer') {
-    return `GitHub requested my review on ${url}. ${skillInstruction(skill)}Confirm the review is still requested. Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${reviewInstructions(url, skill, approveCleanReviews)}`;
+    const updated = events.findLast((event) => event.kind === 'review-updated' && event.head);
+    const reason = updated
+      ? `New commits landed on ${url} since my review, and my review is still requested. GitHub reported ${updated.head.slice(0, 12)}.`
+      : `GitHub requested my review on ${url}.`;
+    return `${reason} ${skillInstruction(skill)}Confirm the review is still requested. Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${reviewInstructions(url, skill, approveCleanReviews)}`;
   }
   const anchors = { comment: 'discussion_r', 'conversation-review': 'issuecomment-' };
   const references = [

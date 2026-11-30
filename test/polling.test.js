@@ -65,6 +65,7 @@ test('polls new author and reviewer links, remembers deliveries, and archives me
     pulls: { 1: pull(1), 2: pull(2), 3: pull(3), 4: pull(4), 5: pull(5), 7: pull(7), 9: pull(9) },
     timeline: { 1: [], 2: [], 3: [], 4: [], 5: [], 7: [], 9: [] },
     comments: { 1: [], 3: [], 5: [], 7: [], 9: [] },
+    reviews: { 2: [], 4: [] },
   };
   async function publish() {
     const swap = `${fixture}.tmp`;
@@ -88,7 +89,7 @@ if (args[0] === 'pr') {
   const parts = endpoint.split('/');
   const n = Number(parts[4]);
   const data = endpoint === 'user' ? { login: 'rob' } : parts[5] === 'timeline' ? [f.timeline[n]] :
-    parts[5] === 'comments' ? [f.comments[n]] : f.pulls[n];
+    parts[5] === 'comments' ? [f.comments[n]] : parts[5] === 'reviews' ? [f.reviews[n] ?? []] : f.pulls[n];
   console.log(args.includes('--jq') ? data.login : JSON.stringify(data));
 }
 `,
@@ -364,14 +365,26 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     // Remove the draft-only fixture before marking the PR ready for the next round.
     github.timeline[1] = github.timeline[1].filter((entry) => entry.id !== 28);
     github.pulls[1].draft = false;
+    github.reviews[2].push({
+      user: { login: 'rob' },
+      state: 'COMMENTED',
+      submitted_at: new Date(Date.parse(timestamp) + 1_000).toISOString(),
+      commit_id: github.pulls[2].head.sha,
+    });
     github.comments[1].push({
       id: 15,
       created_at: new Date().toISOString(),
       user: { login: 'colleague' },
     });
     await publish();
-    await waitFor((view) => hasEvent(view, 1, 'comment', 'queued'));
+    const beforeNewCommits = await waitFor((view) => hasEvent(view, 1, 'comment', 'queued'));
+    assert.deepEqual(
+      beforeNewCommits.events.filter((event) => event.number === 2).map((event) => event.kind),
+      ['requested'],
+    );
     await stop();
+    const newHead = 'b'.repeat(40);
+    github.pulls[2].head.sha = newHead;
     github.comments[1].push({
       id: 16,
       created_at: new Date().toISOString(),
@@ -381,6 +394,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     await start();
     await waitFor(
       (view) =>
+        hasEvent(view, 2, 'review-updated', 'queued') &&
         view.events.filter(
           (event) => event.number === 1 && event.kind === 'comment' && event.status === 'queued',
         ).length === 2,
@@ -437,7 +451,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       '#pullrequestreview-14',
     ]);
     const reviewerMessages = rows.filter((row) => row.chat === reviewerChat);
-    assert.equal(reviewerMessages.length, 1);
+    assert.equal(reviewerMessages.length, 2);
     assert.match(reviewerMessages[0].message, /Keep the review read-only/);
     assert.match(reviewerMessages[0].message, /Give me your recommendation in this chat/);
     assert.match(
@@ -446,6 +460,9 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     );
     assert.match(reviewerMessages[0].message, /Wait for my approval before posting/);
     assert.doesNotMatch(reviewerMessages[0].message, /Review Relay/);
+    assert.match(reviewerMessages[1].message, /New commits landed.*my review is still requested/);
+    assert.ok(reviewerMessages[1].message.includes(newHead.slice(0, 12)));
+    assert.match(reviewerMessages[1].message, /Compare against the last reviewed commit/);
     const retry = (event) =>
       fetch(`${origin}/api/retry/${event.id}`, {
         method: 'POST',
@@ -473,7 +490,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       ),
     );
     const codexMessages = (await readFile(deliveries, 'utf8')).trim().split('\n').map(JSON.parse);
-    assert.deepEqual(codexMessages.slice(rows.length), reviewerMessages);
+    assert.deepEqual(codexMessages.slice(rows.length), [reviewerMessages[0]]);
 
     assert.equal(hook(randomUUID(), 'SessionStart'), '');
     const authorContext = JSON.parse(hook(claudeAuthor, 'SessionStart')).hookSpecificOutput;
