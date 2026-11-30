@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { defaultReviewSkill, loginName, repoName, skillName } from '../../../protocol.js';
-import { firstReviewMessage } from './feedback.js';
 import { InputError } from './input-error.js';
 import { initialWatch } from './reviews.machine.js';
 
@@ -138,7 +137,7 @@ export function createDiscovery({
         cwd,
         skillName: selectedSkill,
         title: `🔎 PR: ${pr.title} (#${number})`,
-        prompt: firstReviewMessage(fields),
+        pullRequest: fields,
       });
       const watch = {
         ...fields,

@@ -110,6 +110,8 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     app = spawn(process.execPath, [new URL('../app.js', import.meta.url).pathname], {
       env: {
         ...process.env,
+        CODEX_HOME: join(temp, 'codex-home'),
+        CLAUDE_CONFIG_DIR: join(temp, 'claude-home'),
         PR_CHAT_PORT: '0',
         PR_CHAT_STATE_DIR: join(temp, 'state'),
         PR_CHAT_LEGACY: legacy,
@@ -398,7 +400,11 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     const reviewerMessages = rows.filter((row) => row.chat === reviewerChat);
     assert.equal(reviewerMessages.length, 1);
     assert.match(reviewerMessages[0].message, /Keep the review read-only/);
-    assert.match(reviewerMessages[0].message, /report your findings to me in this chat/);
+    assert.match(reviewerMessages[0].message, /Give me your recommendation in this chat/);
+    assert.match(
+      reviewerMessages[0].message,
+      /Start with \*\*Approve\*\*.*\*\*Request changes\*\*.*\*\*Hold off\*\*/,
+    );
     assert.match(reviewerMessages[0].message, /Wait for my approval before posting/);
     assert.doesNotMatch(reviewerMessages[0].message, /Review Relay/);
     const retry = (event) =>

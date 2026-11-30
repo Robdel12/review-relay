@@ -1,10 +1,14 @@
 export const prURL = (link) => `https://github.com/${link.repo}/pull/${link.number}`;
 
-const reviewerInstructions =
-  'Keep the review read-only and report your findings to me in this chat. Wait for my approval before posting or making changes on GitHub.';
+function reviewInstructions(skill) {
+  const readOnly =
+    'Keep the review read-only. Give me your recommendation in this chat. Wait for my approval before posting or making changes on GitHub.';
+  if (skill) return readOnly;
+  return `${readOnly} Start with **Approve** if the PR is ready to merge, **Request changes** for a merge blocker, or **Hold off** if there isn’t enough evidence to decide. Then briefly explain why and what you checked.`;
+}
 
-export function firstReviewMessage(link) {
-  return `Please review ${prURL(link)}. Confirm GitHub still requests my review. ${reviewerInstructions}`;
+export function firstReviewMessage(link, skill) {
+  return `Please review ${prURL(link)}. Confirm GitHub still requests my review. ${reviewInstructions(skill)}`;
 }
 
 export function skillInstruction(skill) {
@@ -14,7 +18,7 @@ export function skillInstruction(skill) {
 export function chatMessage(link, events, skill) {
   const url = prURL(link);
   if (link.role === 'reviewer') {
-    return `GitHub requested my review on ${url}. ${skillInstruction(skill)}Confirm the review is still requested. Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${reviewerInstructions}`;
+    return `GitHub requested my review on ${url}. ${skillInstruction(skill)}Confirm the review is still requested. Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${reviewInstructions(skill)}`;
   }
   const references = [
     ...new Set(

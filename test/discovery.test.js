@@ -339,7 +339,8 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.notEqual(firstPrompt.pid, created.pid);
   assert.equal(firstPrompt.params.threadId, codexId);
   assert.match(firstPrompt.params.input[0].text, /\$pull-request-review.*\/pull\/2.*read-only/);
-  assert.match(firstPrompt.params.input[0].text, /report your findings to me in this chat/);
+  assert.match(firstPrompt.params.input[0].text, /Give me your recommendation in this chat/);
+  assert.doesNotMatch(firstPrompt.params.input[0].text, /\*\*Approve\*\*/);
   assert.match(firstPrompt.params.input[0].text, /Wait for my approval before posting/);
   assert.doesNotMatch(firstPrompt.params.input[0].text, /Review Relay/);
   assert.deepEqual(firstPrompt.params.input[1], {
@@ -366,6 +367,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   const followUp = queued[queued.indexOf('--message') + 1];
   assert.ok(followUp.includes(customCodexSkill));
   assert.match(followUp, /review-checklist skill.*read-only/);
+  assert.doesNotMatch(followUp, /\*\*Approve\*\*/);
   await post(`/api/links/${codexView.links[0].id}`, {});
   await post('/api/review-discovery', { provider: 'claude', cwd: directory });
 
@@ -397,6 +399,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     '--',
   ]);
   assert.match(args[6], /review-checklist.*\/pull\/5.*read-only/);
+  assert.doesNotMatch(args[6], /\*\*Approve\*\*/);
   assert.ok(args[6].includes(customClaudeSkill));
 
   await post('/api/review-discovery', {
@@ -411,6 +414,10 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     .params.input;
   assert.equal(fallbackInput.length, 1);
   assert.match(fallbackInput[0].text, /^Please review .*\/pull\/6.*read-only/);
+  assert.match(
+    fallbackInput[0].text,
+    /Start with \*\*Approve\*\*.*\*\*Request changes\*\*.*\*\*Hold off\*\*/,
+  );
   await waitForOpen(fallbackId);
 
   await app.stop('test restart');

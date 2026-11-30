@@ -58,7 +58,7 @@ In **Settings → Review chats**, pick Codex or Claude Code and enter the full p
 
 Review Relay creates the Codex chat, queues the first prompt with GPT-6.2 Sol, and opens the chat in the background to start the review. Claude Code uses Opus 5.5 in a background session. For Claude, open the checkout in Claude Code once and accept its trust prompt, then use **Copy attach command** to join the session from a terminal. Your account needs access to the selected model. The new agent drafts its review in the chat and asks before posting anything to GitHub.
 
-Set **Review skill** to the name of a skill in your Codex or Claude Code user settings. The default is `pull-request-review`. Claude Code can also use the copy in your Codex settings. If the skill is missing, Review Relay uses a plain read-only prompt. The setting applies to new review chats and re-review prompts.
+Set **Review skill** to the name of a skill in your Codex or Claude Code user settings. The default is `pull-request-review`. Claude Code can also use the copy in your Codex settings. The skill sets the review format. If it’s missing, the built-in read-only prompt asks for a recommendation first, followed by a short explanation. The setting applies to new review chats and re-review prompts.
 
 New review chats appear in the **Delivery log**. Click **Open new review chat** to jump to Codex or copy the Claude Code command. The chat appears in your Codex project if its root matches the checkout you selected. Otherwise, look under **Tasks**.
 

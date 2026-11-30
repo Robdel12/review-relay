@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import { chatReference, defaultReviewSkill, skillName, uuid } from '../../protocol.js';
-import { skillInstruction } from '../domains/reviews/feedback.js';
+import { firstReviewMessage, skillInstruction } from '../domains/reviews/feedback.js';
 import { prepareCodexReview } from './codex-session.js';
 
 const run = promisify(execFile);
@@ -88,9 +88,10 @@ export function createAgents({
     return { thread: session.sessionId, attachId };
   }
 
-  async function startReview({ provider, cwd, title, prompt, skillName }) {
+  async function startReview({ provider, cwd, title, pullRequest, skillName }) {
     const model = reviewModels[provider];
     const skill = reviewSkill(provider, skillName);
+    const prompt = firstReviewMessage(pullRequest, skill);
     if (provider !== 'codex') return startClaudeReview({ cwd, title, prompt, skill, model });
     return prepareCodexReview({
       codex,
