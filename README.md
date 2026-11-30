@@ -6,7 +6,7 @@ I kept checking GitHub to see whether someone had responded to a review. The cha
 
 ## What it watches
 
-- **Your PRs.** Changes requested, comment-only reviews with a note, and new inline review comments from other people. PR conversation comments also count when a repository owner, member, or collaborator opens with **Revise** or **Request changes**.
+- **Your PRs.** Changes requested, comment-only reviews with a note, and new inline review comments from other people. PR conversation comments also count, even on drafts, when a repository owner, member, or collaborator opens with **Revise** or **Request changes**.
 - **PRs you review.** Review and re-review requests assigned to your GitHub account.
 
 Each watch starts with new activity after you link the PR. Approvals are silent and keep the watch open for another round. Closing or merging moves the link to History. A merge also sends an archive-ready note to a reviewer chat linked to just that PR. You can check the chat and archive it yourself. You can stop a watch anytime.

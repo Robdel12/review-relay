@@ -62,7 +62,7 @@ export function normalizeEvent(type, payload, link) {
   if (type === 'pull_request' && action === 'closed') {
     return { kind: pr.merged === true ? 'merged' : 'closed' };
   }
-  if (pr.state !== 'open' || pr.draft) return null;
+  if (pr.state !== 'open' || (pr.draft && type !== 'issue_comment')) return null;
   const head = /^[a-f0-9]{40}$/i.test(pr.head?.sha) ? pr.head.sha : null;
   if (link.role === 'reviewer') {
     return type === 'pull_request' &&

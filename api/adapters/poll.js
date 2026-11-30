@@ -36,7 +36,7 @@ export async function pollLink(link, api, previous = new Set()) {
       },
     ];
   }
-  if (pull.draft) return result;
+  if (pull.draft && link.role === 'reviewer') return result;
 
   const timeline = await api(
     `repos/${link.repo}/issues/${link.number}/timeline?per_page=100`,
@@ -78,6 +78,7 @@ export async function pollLink(link, api, previous = new Set()) {
       });
     }
   }
+  if (pull.draft) return result;
   const since = encodeURIComponent(new Date(link.created).toISOString());
   const comments = await api(`${endpoint}/comments?per_page=100&since=${since}`, true);
   for (const comment of comments) {
