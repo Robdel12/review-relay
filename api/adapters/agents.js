@@ -23,6 +23,8 @@ export function createAgents({
   opener,
   origin,
 }) {
+  const approvalCheckURL = () => new URL('/api/approval-check', origin()).href;
+
   async function queueCodex(link, message) {
     await run(codex, ['queue', '--thread', link.thread, '--message', message], {
       timeout: 20_000,
@@ -98,7 +100,11 @@ export function createAgents({
   }) {
     const model = reviewModels[provider];
     const skill = reviewSkill(provider, skillName);
-    const prompt = firstReviewMessage(pullRequest, skill, approveCleanReviews);
+    const prompt = firstReviewMessage(
+      pullRequest,
+      skill,
+      approveCleanReviews && approvalCheckURL(),
+    );
     if (provider !== 'codex') return startClaudeReview({ cwd, title, prompt, skill, model });
     return prepareCodexReview({
       codex,
@@ -111,5 +117,12 @@ export function createAgents({
     });
   }
 
-  return Object.freeze({ queueCodex, openCodex, notify, startReview, reviewSkill });
+  return Object.freeze({
+    queueCodex,
+    openCodex,
+    notify,
+    startReview,
+    reviewSkill,
+    approvalCheckURL,
+  });
 }

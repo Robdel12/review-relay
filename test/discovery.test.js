@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { watch } from 'node:fs';
@@ -7,7 +7,6 @@ import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { startReviewRelay } from '../api/runtime.js';
 
 test('starts fresh review chats, links the actual agent session, and remembers launches', {
@@ -37,9 +36,9 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   const claudeLog = join(directory, 'claude.json');
   const codexLog = join(directory, 'codex.jsonl');
   const noticeLog = join(directory, 'notices.jsonl');
-  const approvalLog = join(directory, 'approvals.jsonl');
+  const writeLog = join(directory, 'github-writes.txt');
   const head = 'a'.repeat(40);
-  await writeFile(approvalLog, '');
+  await writeFile(writeLog, '');
   const opener = join(directory, 'open');
   const openLog = join(directory, 'opened.jsonl');
   const notifier = join(directory, 'notifier');
@@ -93,6 +92,10 @@ test('starts fresh review chats, links the actual agent session, and remembers l
       const fixture = JSON.parse(readFileSync(${JSON.stringify(fixture)}, 'utf8'));
       const [, , command, flag, host, endpoint, ...args] = process.argv;
       if (command !== 'api' || flag !== '--hostname' || host !== 'github.com') process.exit(1);
+      if (args.includes('--method') || args.includes('--raw-field') || args.includes('--field')) {
+        appendFileSync(${JSON.stringify(writeLog)}, endpoint + '\\n');
+        process.exit(5);
+      }
       let body;
       if (endpoint === 'user') body = { login: 'rob' };
       if (endpoint.startsWith('search/issues?q=')) {
@@ -103,20 +106,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
       }
       const pr = endpoint.startsWith('repos/') ? endpoint.split('/')[4].split('?')[0] : null;
       if (pr && fixture[pr]) body = endpoint.includes('/timeline') ? fixture[pr].timeline : fixture[pr].pull;
-      if (pr && endpoint.includes('/reviews')) {
-        const log = ${JSON.stringify(approvalLog)};
-        if (args.includes('POST')) {
-          const input = Object.fromEntries(args.filter((x) => x.includes('=')).map((x) => {
-            const i = x.indexOf('=');
-            return [x.slice(0, i), x.slice(i + 1)];
-          }));
-          if (input.event !== 'APPROVE' || input.commit_id !== '${head}') process.exit(5);
-          body = { pr, id: 75, state: 'APPROVED', commit_id: input.commit_id, body: input.body, user: { login: 'rob' } };
-          appendFileSync(log, JSON.stringify(body) + '\\n');
-        } else {
-          body = readFileSync(log, 'utf8').trim().split('\\n').filter(Boolean).map(JSON.parse).filter((r) => r.pr === pr);
-        }
-      }
+      if (pr && endpoint.includes('/reviews')) body = fixture[pr]?.reviews ?? [];
       if (!body) process.exit(3);
       console.log(JSON.stringify(args.includes('--slurp') ? [body] : body));
     `,
@@ -370,38 +360,27 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   });
 
   const approval = { pr: `https://github.com/${repo}/pull/2`, head, chat: codexId };
-  await post('/api/approve', approval, 403);
+  await post('/api/approval-check', approval, 403);
   await post('/api/review-discovery', {
     provider: 'codex',
     cwd: directory,
     skill: skillName,
     approveCleanReviews: true,
   });
-  await post('/api/approve', { ...approval, chat: randomUUID() }, 409);
-  await post('/api/approve', { ...approval, head: 'b'.repeat(40) }, 409);
-  assert.equal(await readFile(approvalLog, 'utf8'), '');
-  const cli = new URL('../cli.js', import.meta.url);
-  const posted = await promisify(execFile)(
-    process.execPath,
-    [cli.pathname, 'approve', approval.pr, head],
-    {
-      env: {
-        ...process.env,
-        PR_CHAT_PORT: new URL(app.origin).port,
-        CLAUDE_CODE_SESSION_ID: '',
-        CODEX_THREAD_ID: codexId,
-      },
-    },
-  );
-  assert.match(posted.stdout, /Approved .*#pullrequestreview-75/);
-  const again = await post('/api/approve', approval);
-  assert.equal(again.alreadyApproved, true);
-  const submission = JSON.parse(await readFile(approvalLog, 'utf8'));
-  assert.equal(
-    submission.body,
-    '🏁\n\nThis review was prepared and posted by an LLM on my behalf.',
-  );
-  assert.equal(submission.commit_id, head);
+  await post('/api/approval-check', { ...approval, chat: randomUUID() }, 409);
+  await post('/api/approval-check', { ...approval, head: 'b'.repeat(40) }, 409);
+  assert.deepEqual(await post('/api/approval-check', approval), {
+    login: 'rob',
+    head,
+    alreadyApproved: false,
+  });
+  await post('/api/approve', approval, 404);
+  github[2].reviews = [{ id: 75, state: 'APPROVED', commit_id: head, user: { login: 'rob' } }];
+  await publish();
+  assert.deepEqual(await post('/api/approval-check', approval), {
+    alreadyApproved: true,
+    url: `${approval.pr}#pullrequestreview-75`,
+  });
   const updated = await waitFor((view) => view.reviewSkill === skillName);
   assert.equal(updated.reviewDiscovery.since, enabled.reviewDiscovery.since);
   request(2, Date.now());
@@ -414,8 +393,12 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.deepEqual(queued.slice(0, 3), ['queue', '--thread', codexId]);
   const followUp = queued[queued.indexOf('--message') + 1];
   assert.ok(followUp.includes(customCodexSkill));
-  assert.match(followUp, /review-checklist skill.*read-only/);
-  assert.match(followUp, /zero findings.*pr-chat approve.*\/pull\/2/);
+  assert.match(followUp, /review-checklist skill.*normal GitHub tools/);
+  assert.match(followUp, /zero findings.*approval directly on GitHub/);
+  assert.ok(followUp.includes(`${app.origin}/api/approval-check`));
+  assert.match(followUp, /gh api to POST an APPROVE review.*\/pulls\/2\/reviews.*commit_id/);
+  assert.match(followUp, /This review was prepared and posted by an LLM on my behalf/);
+  assert.doesNotMatch(followUp, /pr-chat|Review Relay/);
   await post(`/api/links/${codexView.links[0].id}`, {});
   await post('/api/review-discovery', { provider: 'claude', cwd: directory });
 
@@ -446,8 +429,9 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     'claude-opus-5-5',
     '--',
   ]);
-  assert.match(args[6], /review-checklist.*\/pull\/5.*read-only/);
-  assert.match(args[6], /zero findings.*pr-chat approve.*\/pull\/5/);
+  assert.match(args[6], /review-checklist.*\/pull\/5.*normal GitHub tools/);
+  assert.match(args[6], /gh api to POST an APPROVE review.*\/pulls\/5\/reviews.*commit_id/);
+  assert.doesNotMatch(args[6], /pr-chat|Review Relay/);
   assert.ok(args[6].includes(customClaudeSkill));
 
   await post('/api/review-discovery', {
@@ -467,7 +451,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     fallbackInput[0].text,
     /Start with \*\*Approve\*\*.*\*\*Request changes\*\*.*\*\*Hold off\*\*/,
   );
-  assert.doesNotMatch(fallbackInput[0].text, /pr-chat approve/);
+  assert.doesNotMatch(fallbackInput[0].text, /approval-check|gh api to POST/);
   await waitForOpen(fallbackId);
 
   await app.stop('test restart');
@@ -477,10 +461,11 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.equal(restarted.reviewSkill, 'missing-review-skill');
   assert.equal(restarted.approveCleanReviews, false);
   await post(
-    '/api/approve',
+    '/api/approval-check',
     { pr: `https://github.com/${repo}/pull/6`, head, chat: fallbackId },
     403,
   );
+  assert.equal(await readFile(writeLog, 'utf8'), '');
   const opened = (await readFile(openLog, 'utf8')).trim().split('\n').map(JSON.parse);
   assert.deepEqual(opened, [
     ['-g', `codex://threads/${codexId}`],

@@ -65,11 +65,20 @@ async function transitionBatch(rows, deliveries, transition) {
   }
 }
 
-export function createInbox({ store, batchMs, changed, scheduleDelivery, notify, reviewSkill }) {
+export function createInbox({
+  store,
+  batchMs,
+  changed,
+  scheduleDelivery,
+  notify,
+  reviewSkill,
+  approvalCheckURL,
+}) {
   async function formatMessage(rows, link, events) {
     if (link.role !== 'reviewer') return chatMessage(link, events, null, false);
     const skill = reviewSkill(link.provider, await rows.reviewSkill());
-    return chatMessage(link, events, skill, await rows.approveCleanReviews());
+    const checkURL = (await rows.approveCleanReviews()) && approvalCheckURL();
+    return chatMessage(link, events, skill, checkURL);
   }
 
   async function receive(batch, { fromRelay = false } = {}) {

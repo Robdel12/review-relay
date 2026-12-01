@@ -1,10 +1,8 @@
 import { parseChat, parsePR } from '../../../protocol.js';
 import { InputError } from './input-error.js';
 
-export function createApproval({ store, github }) {
-  const inFlight = new Set();
-
-  return async function approve({ pr, chat, head }) {
+export function createApprovalCheck({ store, github }) {
+  return async function checkApproval({ pr, chat, head }) {
     const fields = parsePR(pr);
     const session = parseChat(chat);
     if (!fields || !session) throw new InputError('Pass a GitHub PR URL and a linked chat.');
@@ -26,24 +24,19 @@ export function createApproval({ store, github }) {
       });
     }
 
-    const key = `${fields.repo}#${fields.number}`;
-    if (inFlight.has(key)) throw new InputError('An approval is already in progress.', 409);
-    inFlight.add(key);
     try {
       const link = await authorize();
-      return await github.approveReview(link, head.toLowerCase(), async () => {
-        if ((await authorize()).id !== link.id) {
-          throw new InputError('The review link changed. Check it before approving.', 409);
-        }
-      });
+      const result = await github.checkApproval(link, head.toLowerCase());
+      if ((await authorize()).id !== link.id) {
+        throw new InputError('The review link changed. Check it before approving.', 409);
+      }
+      return result;
     } catch (error) {
       if (error instanceof InputError) throw error;
       throw new InputError(
-        'Could not confirm the approval. Check GitHub before trying again.',
+        'Could not check permission for the approval. Check GitHub before posting.',
         502,
       );
-    } finally {
-      inFlight.delete(key);
     }
   };
 }

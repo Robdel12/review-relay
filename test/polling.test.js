@@ -418,14 +418,14 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     );
     const authorFollowUps = rows.filter((row) => row.chat === authorChat).map((row) => row.message);
     const authorMessages = authorFollowUps.join('\n');
-    assert.match(authorMessages, /you may commit.*push them to the existing PR branch/);
+    assert.match(authorMessages, /you may use git to commit.*push them to the existing PR branch/);
     assert.match(authorMessages, /Leave replies and thread resolutions for me/);
     const changesContext = authorFollowUps.find((message) =>
       message.includes('#pullrequestreview-12'),
     );
     assert.match(
       changesContext,
-      /After pushing the verified fix.*Request re-review only from the GitHub authors of the linked changes-requested reviews whose feedback you addressed/,
+      /After pushing the verified fix.*Use gh to request re-review on GitHub only from the authors of the linked changes-requested reviews whose feedback you addressed/,
     );
     assert.match(changesContext, /Skip anyone with a pending review request/);
     const conversationContext = authorFollowUps.find((message) =>
@@ -499,9 +499,9 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     assert.doesNotMatch(authorContext.additionalContext, /\/pull\/4/);
     assert.match(
       authorContext.additionalContext,
-      /you may commit.*push them to the existing PR branch/,
+      /you may use git to commit.*push them to the existing PR branch/,
     );
-    assert.match(authorContext.additionalContext, /Request re-review only from the GitHub authors/);
+    assert.match(authorContext.additionalContext, /Use gh to request re-review on GitHub/);
     assert.equal(hook(claudeAuthor, 'UserPromptSubmit', { prompt: 'Continue' }), '');
     const reviewContext = JSON.parse(
       hook(claudeReviewer, 'UserPromptSubmit', { prompt: 'Continue' }),

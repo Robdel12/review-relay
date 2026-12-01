@@ -62,13 +62,15 @@ Set **Review skill** to the name of a skill in your Codex or Claude Code user se
 
 New review chats appear in the **Delivery log**. Click **Open new review chat** to jump to Codex or copy the Claude Code command. The chat appears in your Codex project if its root matches the checkout you selected. Otherwise, look under **Tasks**.
 
-**Approve reviews with no findings** is off by default. Turn it on in **Settings → Review chats** to let a linked reviewer submit a 🏁 GitHub approval with an LLM disclosure after a clean review. Review Relay checks the current account, direct request, and exact reviewed commit before posting. Other review actions still need your approval.
+**Approve reviews with no findings** is off by default. Turn it on in **Settings → Review chats** to let a linked reviewer submit a 🏁 approval with an LLM disclosure after a clean review. The chat checks permission, the GitHub account, the direct request, and the exact reviewed commit before posting directly to GitHub. Other review actions still need your approval.
 
 Fresh requests are checked on the same interval as linked PRs, even when linked PRs use a push relay. If a launch can’t be confirmed, check Settings for the PR number. You can link that review manually.
 
 ## Link from a chat or the terminal
 
 Use `$pr-chat` in Codex or `/pr-chat <PR URL>` in Claude Code. You can also run `pr-chat link <PR URL>` from either agent. The hooks can link new PRs opened through `gh pr create`, including several opened by one command, and review prompts with the configured skill, such as `$pull-request-review`, and a single PR reference.
+
+The link brings GitHub activity into your existing chat. Use the normal tools for reviewing code, posting on GitHub, and committing or pushing fixes.
 
 From a separate terminal, pass a session reference explicitly.
 

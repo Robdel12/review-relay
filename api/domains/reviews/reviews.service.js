@@ -1,4 +1,4 @@
-import { createApproval } from './approval.js';
+import { createApprovalCheck } from './approval.js';
 import { createDiscovery } from './discovery.js';
 import { createInbox } from './inbox.js';
 import { InputError } from './input-error.js';
@@ -65,6 +65,7 @@ export function createReviewsService({
     store,
     batchMs: config.batchMs,
     reviewSkill: agents.reviewSkill,
+    approvalCheckURL: agents.approvalCheckURL,
     changed,
     scheduleDelivery,
     notify: wake.notify,
@@ -180,7 +181,7 @@ export function createReviewsService({
 
   return Object.freeze({
     ...watches,
-    approve: createApproval({ store, github }),
+    checkApproval: createApprovalCheck({ store, github }),
     retryDelivery: inbox.retryDelivery,
     takeClaudeFeedback: inbox.takeClaudeFeedback,
     view,

@@ -126,11 +126,11 @@ export const reviewDiscovery = mutation(
   (reviews, body) => reviews.discovery.configure(body),
 );
 
-export const approve = mutation(
-  '/api/approve',
-  'Approve a clean review on the exact reviewed commit',
+export const approvalCheck = mutation(
+  '/api/approval-check',
+  'Check permission to approve the exact reviewed commit on GitHub',
   z.object({ pr: z.string(), chat: z.string(), head: z.string().regex(/^[a-f0-9]{40}$/i) }),
-  (reviews, body) => reviews.approve(body),
+  (reviews, body) => reviews.checkApproval(body),
 );
 
 export const pair = mutation(

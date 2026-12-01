@@ -116,7 +116,7 @@ export function createGitHub(gh) {
     return pr;
   }
 
-  async function approveReview(link, head, authorize) {
+  async function checkApproval(link, head) {
     const endpoint = `repos/${link.repo}/pulls/${link.number}`;
     const me = await api('user');
     if (me.login?.toLowerCase() !== link.login) {
@@ -146,40 +146,11 @@ export function createGitHub(gh) {
         409,
       );
     }
-    await authorize();
-    const body = '🏁\n\nThis review was prepared and posted by an LLM on my behalf.';
-    const { stdout } = await run(
-      gh,
-      [
-        'api',
-        '--hostname',
-        'github.com',
-        `${endpoint}/reviews`,
-        '--method',
-        'POST',
-        '--raw-field',
-        'event=APPROVE',
-        '--raw-field',
-        `commit_id=${head}`,
-        '--raw-field',
-        `body=${body}`,
-      ],
-      { timeout: 15_000 },
-    );
-    const posted = JSON.parse(stdout);
-    if (
-      posted.state !== 'APPROVED' ||
-      posted.commit_id !== head ||
-      posted.body !== body ||
-      posted.user?.login?.toLowerCase() !== link.login ||
-      !Number.isSafeInteger(posted.id)
-    )
-      throw new Error('GitHub did not confirm the approval');
-    return { url: `${prURL(link)}#pullrequestreview-${posted.id}`, alreadyApproved: false };
+    return { login: link.login, head, alreadyApproved: false };
   }
 
   return Object.freeze({
-    approveReview,
+    checkApproval,
     async metadata(fields) {
       const [pr, me] = await Promise.all([
         run(

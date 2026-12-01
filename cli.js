@@ -213,13 +213,9 @@ async function main() {
     return;
   }
   if (command === 'approve') {
-    const [pr, head, chat = activeChat()] = args;
-    if (!parsePR(pr) || !/^[a-f0-9]{40}$/i.test(head) || !parseChat(chat)) {
-      throw new Error('Usage: pr-chat approve <PR URL> <reviewed head SHA> [session reference]');
-    }
-    const result = await api('/api/approve', { pr, head, chat }, 90_000);
-    console.log(`${result.alreadyApproved ? 'Already approved' : 'Approved'} ${result.url}`);
-    return;
+    throw new Error(
+      'This command was retired. Requeue the follow-up to get the current instructions for approving directly on GitHub.',
+    );
   }
   if (command === 'unlink') {
     const pr = parsePR(args[0]);
@@ -243,7 +239,7 @@ async function main() {
     return;
   }
   console.log(
-    'pr-chat init [codex|claude|both]\npr-chat start\npr-chat link <PR URL> [session reference] [--worktree <path>]\npr-chat approve <PR URL> <reviewed head SHA> [session reference]\npr-chat unlink <PR URL>\npr-chat list\npr-chat dashboard\npr-chat cutover',
+    'pr-chat init [codex|claude|both]\npr-chat start\npr-chat link <PR URL> [session reference] [--worktree <path>]\npr-chat unlink <PR URL>\npr-chat list\npr-chat dashboard\npr-chat cutover',
   );
 }
 
