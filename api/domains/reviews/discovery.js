@@ -122,12 +122,15 @@ export function createDiscovery({
 
     const created = Date.now();
     const id = randomUUID();
+    async function canReserve(rows) {
+      return (
+        sameConfiguration(await preference(rows), config) &&
+        (await rows.hasWatchCapacity()) &&
+        !(await rows.trackedReview(fields))
+      );
+    }
     const preferences = await store.transaction(async (rows) => {
-      if (!sameConfiguration(await preference(rows), config)) return false;
-      if (!(await rows.hasWatchCapacity()) || (await rows.trackedReview(fields))) {
-        return false;
-      }
-      await rows.addReviewStart({ ...fields, created, status: 'starting' });
+      if (!(await canReserve(rows))) return null;
       return {
         skillName: await rows.reviewSkill(),
         approveCleanReviews: await rows.approveCleanReviews(),
@@ -135,14 +138,27 @@ export function createDiscovery({
     });
     if (!preferences) return null;
 
+    let reserved = false;
+    async function reserve() {
+      reserved = await store.transaction(async (rows) => {
+        if (!(await canReserve(rows))) return false;
+        await rows.addReviewStart({ ...fields, created, status: 'starting' });
+        return true;
+      });
+      return reserved;
+    }
+
     try {
-      const { thread, attachId } = await agents.startReview({
+      const launch = await agents.startReview({
         provider,
         cwd,
         ...preferences,
+        reserve,
         title: `🔎 PR: ${pr.title} (#${number})`,
         pullRequest: fields,
       });
+      if (!launch) return null;
+      const { thread, attachId } = launch;
       const watch = {
         ...fields,
         id,
@@ -174,7 +190,7 @@ export function createDiscovery({
       await watchChanged();
       return linked;
     } catch (error) {
-      await store.transaction((rows) => rows.setReviewStart(fields, 'failed'));
+      if (reserved) await store.transaction((rows) => rows.setReviewStart(fields, 'failed'));
       throw error;
     }
   }
@@ -198,9 +214,9 @@ export function createDiscovery({
         try {
           const id = await startReview(config, number);
           if (id) await notify(id);
-        } catch {
+        } catch (error) {
           failed = true;
-          logger.warn('review-discovery.pr.failed', { number });
+          logger.warn('review-discovery.pr.failed', { number, error: error.name });
         }
       }
       status.result = { config, lastCheck: Date.now(), error: failed };

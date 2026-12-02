@@ -79,10 +79,20 @@ async function projectForCheckout(request, cwd) {
   return null;
 }
 
-export async function prepareCodexReview({ codex, codexHome, cwd, title, text, skill, model }) {
+export async function prepareCodexReview({
+  codex,
+  codexHome,
+  cwd,
+  title,
+  text,
+  skill,
+  model,
+  reserve,
+}) {
   const server = { codex, codexHome, cwd };
   const threadId = await withCodexServer(server, async (request) => {
     const projectId = await projectForCheckout(request, cwd);
+    if (!(await reserve())) return null;
     const { thread } = await request('thread/start', {
       cwd,
       model,
@@ -93,6 +103,7 @@ export async function prepareCodexReview({ codex, codexHome, cwd, title, text, s
     await request('thread/name/set', { threadId: thread.id, name: title });
     return thread.id;
   });
+  if (!threadId) return null;
 
   // Wait for the creator to release the writer lock before enqueueing the first turn.
   await withCodexServer(server, async (request) => {

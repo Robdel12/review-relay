@@ -97,6 +97,7 @@ export function createAgents({
     pullRequest,
     skillName,
     approveCleanReviews,
+    reserve,
   }) {
     const model = reviewModels[provider];
     const skill = reviewSkill(provider, skillName);
@@ -105,7 +106,10 @@ export function createAgents({
       skill,
       approveCleanReviews && approvalCheckURL(),
     );
-    if (provider !== 'codex') return startClaudeReview({ cwd, title, prompt, skill, model });
+    if (provider !== 'codex') {
+      if (!(await reserve())) return null;
+      return startClaudeReview({ cwd, title, prompt, skill, model });
+    }
     return prepareCodexReview({
       codex,
       codexHome,
@@ -114,6 +118,7 @@ export function createAgents({
       text: skill ? `$${skill.name} ${prompt}` : prompt,
       skill,
       model,
+      reserve,
     });
   }
 

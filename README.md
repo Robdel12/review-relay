@@ -64,7 +64,7 @@ New review chats appear in the **Delivery log**. Click **Open new review chat** 
 
 **Approve reviews with no findings** is off by default. Turn it on in **Settings → Review chats** to let a linked reviewer submit a 🏁 approval with an LLM disclosure after a clean review. The chat checks permission, the GitHub account, the direct request, and the exact reviewed commit before posting directly to GitHub. Other review actions still need your approval.
 
-Fresh requests are checked on the same interval as linked PRs, even when linked PRs use a push relay. If a launch can’t be confirmed, check Settings for the PR number. You can link that review manually.
+Fresh requests are checked on the same interval as linked PRs, even when linked PRs use a push relay. If Codex is unavailable before chat creation, Relay tries again on the next check. If a chat may already exist, check Settings for the PR number and link the existing chat.
 
 ## Link from a chat or the terminal
 

@@ -44,6 +44,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   const notifier = join(directory, 'notifier');
   const codexId = randomUUID();
   const fallbackId = randomUUID();
+  const failedId = randomUUID();
   const rpcLog = join(directory, 'codex-rpc.jsonl');
   const projectId = 'example-project';
   await writeFile(rpcLog, '');
@@ -152,7 +153,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
         const file = ${JSON.stringify(rpcLog)};
         const log = (row) => appendFileSync(file, JSON.stringify({ pid: process.pid, ...row }) + '\\n');
         const readLog = () => readFileSync(file, 'utf8').trim().split('\\n').filter(Boolean).map(JSON.parse);
-        const threads = ${JSON.stringify([codexId, fallbackId])};
+        const threads = ${JSON.stringify([codexId, fallbackId, failedId])};
         const results = {
           initialize: () => ({}),
           'project/list': () => ({
@@ -178,6 +179,13 @@ test('starts fresh review chats, links the actual agent session, and remembers l
           .on('line', (line) => {
             const message = JSON.parse(line);
             if (message.id === undefined) { log(message); return; }
+            const firstProjectLookup = message.method === 'project/list' && !readLog().some((row) => row.method === 'project/list');
+            const failedQueue = message.method === 'thread/queue/add' && message.params.threadId === '${failedId}';
+            if (firstProjectLookup || failedQueue) {
+              log(message);
+              console.log(JSON.stringify({ id: message.id, error: { code: -32603, message: 'Temporarily unavailable' } }));
+              return;
+            }
             const result = results[message.method](message.params);
             log(message);
             console.log(JSON.stringify({ id: message.id, result }));
@@ -320,8 +328,11 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.equal(newReview.canRetry, false);
   await post(`/api/retry/${newReview.id}`, {}, 409);
   const first = await requests();
+  assert.equal(first.filter(({ method }) => method === 'project/list').length, 2);
+  assert.equal(first.filter(({ method }) => method === 'thread/start').length, 1);
+  const created = first.find(({ method }) => method === 'thread/start');
   assert.deepEqual(
-    first.map(({ method }) => method),
+    first.slice(first.findIndex((row) => row.pid === created.pid)).map(({ method }) => method),
     [
       'initialize',
       'initialized',
@@ -336,7 +347,6 @@ test('starts fresh review chats, links the actual agent session, and remembers l
       'closed',
     ],
   );
-  const created = first.find(({ method }) => method === 'thread/start');
   const named = first.find(({ method }) => method === 'thread/name/set');
   const firstPrompt = first.find(({ method }) => method === 'thread/queue/add');
   assert.deepEqual(created.params, {
@@ -478,6 +488,19 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.ok(newChatNotice?.includes('Queued in Codex. Follow along in the linked chat.'));
   assert.equal((await requests()).filter(({ method }) => method === 'thread/queue/add').length, 2);
   assert.equal((await readFile(claudeLog, 'utf8')).trim().split('\n').length, 1);
+
+  request(7, Date.now());
+  await publish();
+  const failed = await waitFor((view) => view.reviewDiscovery?.unresolved?.number === 7);
+  assert.equal(failed.reviewDiscovery.unresolved.status, 'failed');
+  assert.ok(failed.links.every(({ number }) => number !== 7));
+  await app.stop('restart after ambiguous launch');
+  app = await startReviewRelay(env);
+  const stillFailed = await waitFor((view) => view.reviewDiscovery?.lastCheck);
+  assert.equal(stillFailed.reviewDiscovery.unresolved.number, 7);
+  assert.equal((await requests()).filter(({ method }) => method === 'thread/start').length, 3);
+  assert.equal((await requests()).filter(({ method }) => method === 'thread/queue/add').length, 3);
+
   await post('/api/review-discovery', { provider: 'off', skill: ' ' });
   const disabled = await waitFor((view) => !view.reviewDiscovery);
   assert.equal(disabled.reviewSkill, 'pull-request-review');
