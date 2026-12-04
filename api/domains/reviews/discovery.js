@@ -94,7 +94,7 @@ export function createDiscovery({
     return { ...checkout, login, provider };
   }
 
-  async function configure({ skill, approveCleanReviews, ...target }) {
+  async function configure({ skill, approveCleanReviews, postChangesRequested, ...target }) {
     const selectedSkill = skill === undefined ? undefined : skill.trim() || defaultReviewSkill;
     if (selectedSkill && !skillName.test(selectedSkill)) {
       throw new InputError('Enter a skill name using letters, numbers, hyphens, or underscores.');
@@ -102,6 +102,9 @@ export function createDiscovery({
     const next = await discoveryTarget(target);
     const targetChanged = await store.transaction(async (rows) => {
       if (approveCleanReviews !== undefined) await rows.setApproveCleanReviews(approveCleanReviews);
+      if (postChangesRequested !== undefined) {
+        await rows.setPostChangesRequested(postChangesRequested);
+      }
       if (selectedSkill && selectedSkill !== (await rows.reviewSkill())) {
         await rows.setReviewSkill(selectedSkill);
       }
@@ -134,6 +137,7 @@ export function createDiscovery({
       return {
         skillName: await rows.reviewSkill(),
         approveCleanReviews: await rows.approveCleanReviews(),
+        postChangesRequested: await rows.postChangesRequested(),
       };
     });
     if (!preferences) return null;

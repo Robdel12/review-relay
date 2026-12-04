@@ -72,13 +72,16 @@ export function createInbox({
   scheduleDelivery,
   notify,
   reviewSkill,
-  approvalCheckURL,
+  reviewPostCheckURL,
 }) {
   async function formatMessage(rows, link, events) {
     if (link.role !== 'reviewer') return chatMessage(link, events, null, false);
     const skill = reviewSkill(link.provider, await rows.reviewSkill());
-    const checkURL = (await rows.approveCleanReviews()) && approvalCheckURL();
-    return chatMessage(link, events, skill, checkURL);
+    return chatMessage(link, events, skill, {
+      url: reviewPostCheckURL(),
+      approveCleanReviews: await rows.approveCleanReviews(),
+      postChangesRequested: await rows.postChangesRequested(),
+    });
   }
 
   async function receive(batch, { fromRelay = false } = {}) {

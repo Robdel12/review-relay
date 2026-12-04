@@ -30,7 +30,9 @@ The hooks can link a PR you open with `gh pr create` or a review you start with 
 
 Relay uses your `gh` login, checks every two minutes by default, and catches up on open PRs when your Mac is back online. Codex gets a queued message. Claude Code picks it up when you resume or send your next prompt. You can change the interval in the toolbar and use **Retry** or **Requeue** in the delivery log. [Optional GitHub webhooks](docs/push.md)
 
-The agent reviews in the chat and uses Git and GitHub for any authorized actions. For your PRs, that can include pushing a fix and requesting re-review from someone whose requested changes it addressed. Use author watches with repos and reviewers you trust. The optional 🏁 setting lets the agent post a GitHub approval when a review has zero findings.
+The agent reviews in the chat and uses Git and GitHub for any authorized actions. For your PRs, that can include pushing a fix and requesting re-review from someone whose requested changes it addressed. Use author watches with repos and reviewers you trust.
+
+In **Settings → Review chats**, you can let the agent post a 🏁 approval when there are zero findings or post **Request changes** when it verifies a merge blocker. Enable either option on its own. The agent checks the review request and commit before posting directly to GitHub.
 
 ## How a watch ends
 

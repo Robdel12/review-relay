@@ -122,15 +122,35 @@ export const reviewDiscovery = mutation(
     repo: z.string().optional(),
     skill: z.string().optional(),
     approveCleanReviews: z.boolean().optional(),
+    postChangesRequested: z.boolean().optional(),
   }),
   (reviews, body) => reviews.discovery.configure(body),
+);
+
+const reviewPostInput = z.object({
+  pr: z.string(),
+  chat: z.string(),
+  head: z.string().regex(/^[a-f0-9]{40}$/i),
+});
+
+export const reviewPostCheck = mutation(
+  '/api/review-post-check',
+  'Check permission to post a review on the exact reviewed commit',
+  reviewPostInput.extend({ event: z.enum(['APPROVE', 'REQUEST_CHANGES']) }),
+  (reviews, body) => reviews.checkReviewPost(body),
 );
 
 export const approvalCheck = mutation(
   '/api/approval-check',
   'Check permission to approve the exact reviewed commit on GitHub',
-  z.object({ pr: z.string(), chat: z.string(), head: z.string().regex(/^[a-f0-9]{40}$/i) }),
-  (reviews, body) => reviews.checkApproval(body),
+  reviewPostInput,
+  async (reviews, body) => {
+    const { alreadyPosted, ...result } = await reviews.checkReviewPost({
+      ...body,
+      event: 'APPROVE',
+    });
+    return { ...result, alreadyApproved: alreadyPosted };
+  },
 );
 
 export const pair = mutation(

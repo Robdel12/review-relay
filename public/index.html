@@ -181,6 +181,19 @@
             >Lets the linked reviewer post a 🏁 approval with disclosure on the exact commit it
             reviewed.</small
           >
+          <label class="checkbox-label">
+            <input
+              type="checkbox"
+              name="postChangesRequested"
+              id="post-changes-requested"
+              aria-describedby="changes-requested-help"
+            >
+            Post changes-requested reviews
+          </label>
+          <small id="changes-requested-help"
+            >Lets the linked reviewer request changes on GitHub when it verifies a merge
+            blocker.</small
+          >
           <p class="dialog-copy" id="discovery-status" role="status"></p>
           <small id="discovery-last-check" hidden></small>
           <p class="error" role="alert"></p>

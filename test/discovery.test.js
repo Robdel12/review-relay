@@ -283,6 +283,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.equal(initial.reviewDiscovery, null);
   assert.equal(initial.reviewSkill, 'pull-request-review');
   assert.equal(initial.approveCleanReviews, false);
+  assert.equal(initial.postChangesRequested, false);
   await post('/api/review-discovery', { provider: 'off', skill: '../review' }, 400);
   await post('/api/review-discovery', { provider: 'codex', cwd: '.' }, 400);
   await post(
@@ -370,6 +371,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   });
 
   const approval = { pr: `https://github.com/${repo}/pull/2`, head, chat: codexId };
+  const changeRequest = { ...approval, event: 'REQUEST_CHANGES' };
   await post('/api/approval-check', approval, 403);
   await post('/api/review-discovery', {
     provider: 'codex',
@@ -379,6 +381,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   });
   await post('/api/approval-check', { ...approval, chat: randomUUID() }, 409);
   await post('/api/approval-check', { ...approval, head: 'b'.repeat(40) }, 409);
+  await post('/api/review-post-check', changeRequest, 403);
   assert.deepEqual(await post('/api/approval-check', approval), {
     login: 'rob',
     head,
@@ -405,12 +408,19 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.ok(followUp.includes(customCodexSkill));
   assert.match(followUp, /review-checklist skill.*normal GitHub tools/);
   assert.match(followUp, /zero findings.*approval directly on GitHub/);
-  assert.ok(followUp.includes(`${app.origin}/api/approval-check`));
-  assert.match(followUp, /gh api to POST an APPROVE review.*\/pulls\/2\/reviews.*commit_id/);
+  assert.ok(followUp.includes(`${app.origin}/api/review-post-check`));
+  assert.match(followUp, /event APPROVE/);
+  assert.match(followUp, /gh api to POST the review.*\/pulls\/2\/reviews.*commit_id/);
+  assert.doesNotMatch(followUp, /event REQUEST_CHANGES/);
   assert.match(followUp, /This review was prepared and posted by an LLM on my behalf/);
   assert.doesNotMatch(followUp, /pr-chat|Review Relay/);
   await post(`/api/links/${codexView.links[0].id}`, {});
-  await post('/api/review-discovery', { provider: 'claude', cwd: directory });
+  await post('/api/review-discovery', {
+    provider: 'claude',
+    cwd: directory,
+    approveCleanReviews: false,
+    postChangesRequested: true,
+  });
 
   const claudeEnabled = await waitFor((view) => view.reviewDiscovery?.provider === 'claude');
   request(2, Date.now());
@@ -440,9 +450,57 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     '--',
   ]);
   assert.match(args[6], /review-checklist.*\/pull\/5.*normal GitHub tools/);
-  assert.match(args[6], /gh api to POST an APPROVE review.*\/pulls\/5\/reviews.*commit_id/);
+  assert.match(args[6], /\*\*Request changes\*\*.*verified a merge blocker.*event REQUEST_CHANGES/);
+  assert.match(args[6], /gh api to POST the review.*\/pulls\/5\/reviews.*commit_id/);
+  assert.match(args[6], /This review was prepared and posted by an LLM on my behalf/);
+  assert.doesNotMatch(args[6], /event APPROVE/);
   assert.doesNotMatch(args[6], /pr-chat|Review Relay/);
   assert.ok(args[6].includes(customClaudeSkill));
+
+  const changes = {
+    pr: `https://github.com/${repo}/pull/5`,
+    head,
+    chat: `claude:${claudeId}`,
+    event: 'REQUEST_CHANGES',
+  };
+  await post('/api/review-post-check', { ...changes, event: 'APPROVE' }, 403);
+  await post('/api/review-post-check', { ...changes, chat: claudeId }, 409);
+  assert.deepEqual(await post('/api/review-post-check', changes), {
+    login: 'rob',
+    head,
+    alreadyPosted: false,
+  });
+  github[5].reviews = [
+    { id: 76, state: 'CHANGES_REQUESTED', commit_id: head, user: { login: 'rob' } },
+  ];
+  await publish();
+  assert.deepEqual(await post('/api/review-post-check', changes), {
+    alreadyPosted: true,
+    url: `${changes.pr}#pullrequestreview-76`,
+  });
+  const nextHead = 'b'.repeat(40);
+  github[5].pull.head.sha = nextHead;
+  await publish();
+  await post('/api/review-post-check', changes, 409);
+  assert.deepEqual(await post('/api/review-post-check', { ...changes, head: nextHead }), {
+    login: 'rob',
+    head: nextHead,
+    alreadyPosted: false,
+  });
+  github[5].reviews.push({
+    id: 77,
+    state: 'APPROVED',
+    commit_id: nextHead,
+    user: { login: 'rob' },
+  });
+  await publish();
+  await post('/api/review-post-check', { ...changes, head: nextHead }, 409);
+  await post('/api/review-discovery', {
+    provider: 'claude',
+    cwd: directory,
+    postChangesRequested: false,
+  });
+  await post('/api/review-post-check', { ...changes, head: nextHead }, 403);
 
   await post('/api/review-discovery', {
     provider: 'codex',
@@ -461,7 +519,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     fallbackInput[0].text,
     /Start with \*\*Approve\*\*.*\*\*Request changes\*\*.*\*\*Hold off\*\*/,
   );
-  assert.doesNotMatch(fallbackInput[0].text, /approval-check|gh api to POST/);
+  assert.doesNotMatch(fallbackInput[0].text, /review-post-check|gh api to POST/);
   await waitForOpen(fallbackId);
 
   await app.stop('test restart');
@@ -470,6 +528,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.deepEqual(restarted.links, fallback.links);
   assert.equal(restarted.reviewSkill, 'missing-review-skill');
   assert.equal(restarted.approveCleanReviews, false);
+  assert.equal(restarted.postChangesRequested, false);
   await post(
     '/api/approval-check',
     { pr: `https://github.com/${repo}/pull/6`, head, chat: fallbackId },

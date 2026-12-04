@@ -306,6 +306,7 @@ function openSettings(showRelay = false) {
   $('review-repo').value = state?.reviewDiscovery?.repo ?? '';
   $('review-skill').value = state?.reviewSkill ?? '';
   $('approve-clean-reviews').checked = state?.approveCleanReviews ?? false;
+  $('post-changes-requested').checked = state?.postChangesRequested ?? false;
   $('discovery-options').open = !showRelay && Boolean(state?.reviewDiscovery);
   syncDiscoveryFields();
   $('settings-dialog').showModal();
@@ -346,6 +347,7 @@ form('poll-form', '/api/polling', 'Polling interval saved.', (form) => ({
 form('discovery-form', '/api/review-discovery', 'Review chat settings saved.', (form) => ({
   ...Object.fromEntries(new FormData(form)),
   approveCleanReviews: form.elements.approveCleanReviews.checked,
+  postChangesRequested: form.elements.postChangesRequested.checked,
 }));
 form('relay-form', '/api/pair', 'Connecting to the relay.');
 const stream = new EventSource('/stream');

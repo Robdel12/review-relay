@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { defaultReviewSkill, normalizeLink, uuid } from '../../../protocol.js';
 
 const approvalKey = 'approve-clean-reviews';
+const changesRequestedKey = 'post-changes-requested';
 const reviewSkillKey = 'review-skill';
 const deliveryModeKey = 'delivery-mode';
 export const maxActiveWatches = 100;
@@ -28,6 +29,8 @@ function queries(db) {
     setDeliveryMode: (mode) => set(deliveryModeKey, mode),
     approveCleanReviews: async () => (await setting(approvalKey)) === '1',
     setApproveCleanReviews: (enabled) => set(approvalKey, enabled ? '1' : '0'),
+    postChangesRequested: async () => (await setting(changesRequestedKey)) === '1',
+    setPostChangesRequested: (enabled) => set(changesRequestedKey, enabled ? '1' : '0'),
     reviewSkill: async () => (await setting(reviewSkillKey)) ?? defaultReviewSkill,
     setReviewSkill: (name) => set(reviewSkillKey, name),
     async trackedReview(fields) {

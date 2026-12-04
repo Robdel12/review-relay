@@ -1,7 +1,7 @@
-import { createApprovalCheck } from './approval.js';
 import { createDiscovery } from './discovery.js';
 import { createInbox } from './inbox.js';
 import { InputError } from './input-error.js';
+import { createReviewPostCheck } from './review-post.js';
 import { isRetryable } from './reviews.machine.js';
 import { createWatches } from './watches.js';
 
@@ -41,6 +41,7 @@ export function createReviewsService({
       reviewDiscovery: await discovery.view(rows),
       reviewSkill: await rows.reviewSkill(),
       approveCleanReviews: await rows.approveCleanReviews(),
+      postChangesRequested: await rows.postChangesRequested(),
       relay: { ...relay.view(), url: (await rows.setting('relay-url')) ?? null },
     }));
   const changed = () => void dashboard.publish(view);
@@ -65,7 +66,7 @@ export function createReviewsService({
     store,
     batchMs: config.batchMs,
     reviewSkill: agents.reviewSkill,
-    approvalCheckURL: agents.approvalCheckURL,
+    reviewPostCheckURL: agents.reviewPostCheckURL,
     changed,
     scheduleDelivery,
     notify: wake.notify,
@@ -181,7 +182,7 @@ export function createReviewsService({
 
   return Object.freeze({
     ...watches,
-    checkApproval: createApprovalCheck({ store, github }),
+    checkReviewPost: createReviewPostCheck({ store, github }),
     retryDelivery: inbox.retryDelivery,
     takeClaudeFeedback: inbox.takeClaudeFeedback,
     view,

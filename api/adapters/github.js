@@ -116,7 +116,7 @@ export function createGitHub(gh) {
     return pr;
   }
 
-  async function checkApproval(link, head) {
+  async function checkReviewPost(link, head, event) {
     const endpoint = `repos/${link.repo}/pulls/${link.number}`;
     const me = await api('user');
     if (me.login?.toLowerCase() !== link.login) {
@@ -132,8 +132,12 @@ export function createGitHub(gh) {
     if (pr.number !== link.number || pr.state !== 'open' || pr.draft || pr.head?.sha !== head) {
       throw new InputError('The PR is no longer open on the reviewed commit.', 409);
     }
-    if (latest?.state === 'APPROVED' && Number.isSafeInteger(latest.id)) {
-      return { url: `${prURL(link)}#pullrequestreview-${latest.id}`, alreadyApproved: true };
+    const requestedState = event === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED';
+    if (latest?.state === requestedState && Number.isSafeInteger(latest.id)) {
+      return { url: `${prURL(link)}#pullrequestreview-${latest.id}`, alreadyPosted: true };
+    }
+    if (event === 'REQUEST_CHANGES' && latest?.state === 'APPROVED') {
+      throw new InputError('This account already approved the reviewed commit.', 409);
     }
     if (
       !pr.user?.login ||
@@ -146,11 +150,11 @@ export function createGitHub(gh) {
         409,
       );
     }
-    return { login: link.login, head, alreadyApproved: false };
+    return { login: link.login, head, alreadyPosted: false };
   }
 
   return Object.freeze({
-    checkApproval,
+    checkReviewPost,
     async metadata(fields) {
       const [pr, me] = await Promise.all([
         run(
