@@ -420,6 +420,10 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     const authorMessages = authorFollowUps.join('\n');
     assert.match(authorMessages, /you may use git to commit.*push them to the existing PR branch/);
     assert.match(authorMessages, /Leave replies and thread resolutions for me/);
+    assert.match(
+      authorMessages,
+      /say whether you pushed a fix and who you asked to review it again/,
+    );
     const changesContext = authorFollowUps.find((message) =>
       message.includes('#pullrequestreview-12'),
     );

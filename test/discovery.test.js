@@ -363,6 +363,8 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.match(firstPrompt.params.input[0].text, /Give me your recommendation in this chat/);
   assert.doesNotMatch(firstPrompt.params.input[0].text, /\*\*Approve\*\*/);
   assert.match(firstPrompt.params.input[0].text, /Wait for my approval before posting/);
+  assert.match(firstPrompt.params.input[0].text, /Put your recommendation on its own first line/);
+  assert.match(firstPrompt.params.input[0].text, /use “Draft only”/);
   assert.doesNotMatch(firstPrompt.params.input[0].text, /Review Relay/);
   assert.deepEqual(firstPrompt.params.input[1], {
     type: 'skill',
@@ -413,6 +415,8 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.match(followUp, /gh api to POST the review.*\/pulls\/2\/reviews.*commit_id/);
   assert.doesNotMatch(followUp, /event REQUEST_CHANGES/);
   assert.match(followUp, /This review was prepared and posted by an LLM on my behalf/);
+  assert.match(followUp, /The event bridge delivers GitHub updates/);
+  assert.match(followUp, /Posted approval on GitHub.*actual review link/);
   assert.doesNotMatch(followUp, /pr-chat|Review Relay/);
   await post(`/api/links/${codexView.links[0].id}`, {});
   await post('/api/review-discovery', {
@@ -453,6 +457,12 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.match(args[6], /\*\*Request changes\*\*.*verified a merge blocker.*event REQUEST_CHANGES/);
   assert.match(args[6], /gh api to POST the review.*\/pulls\/5\/reviews.*commit_id/);
   assert.match(args[6], /This review was prepared and posted by an LLM on my behalf/);
+  assert.match(
+    args[6],
+    /On the next line in this chat, say whether the review was posted to GitHub/,
+  );
+  assert.match(args[6], /Posted Request changes on GitHub.*actual review link/);
+  assert.match(args[6], /Already posted on GitHub.*GitHub posting unconfirmed/);
   assert.doesNotMatch(args[6], /event APPROVE/);
   assert.doesNotMatch(args[6], /pr-chat|Review Relay/);
   assert.ok(args[6].includes(customClaudeSkill));
