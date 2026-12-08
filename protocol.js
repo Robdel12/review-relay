@@ -62,7 +62,7 @@ export function normalizeEvent(type, payload, link) {
   if (type === 'pull_request' && action === 'closed') {
     return { kind: pr.merged === true ? 'merged' : 'closed' };
   }
-  if (pr.state !== 'open' || (pr.draft && type !== 'issue_comment')) return null;
+  if (pr.state !== 'open') return null;
   const head = /^[a-f0-9]{40}$/i.test(pr.head?.sha) ? pr.head.sha : null;
   if (link.role === 'reviewer') {
     return type === 'pull_request' &&
@@ -71,6 +71,7 @@ export function normalizeEvent(type, payload, link) {
       ? { kind: 'requested', head }
       : null;
   }
+  if (pr.draft && type !== 'issue_comment') return null;
 
   const author = type === 'pull_request_review' ? payload.review?.user : payload.comment?.user;
   if (!author?.login || author.type === 'Bot' || author.login.toLowerCase() === link.login)

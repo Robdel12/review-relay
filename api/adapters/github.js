@@ -108,7 +108,6 @@ export function createGitHub(gh) {
     if (
       pr.number !== number ||
       pr.state !== 'open' ||
-      pr.draft ||
       pr.user?.login?.toLowerCase() === login ||
       !hasDirectReviewRequest(pr, login)
     )
@@ -129,12 +128,15 @@ export function createGitHub(gh) {
         review.commit_id === head && ['APPROVED', 'CHANGES_REQUESTED'].includes(review.state),
     );
     const pr = await api(endpoint);
-    if (pr.number !== link.number || pr.state !== 'open' || pr.draft || pr.head?.sha !== head) {
+    if (pr.number !== link.number || pr.state !== 'open' || pr.head?.sha !== head) {
       throw new InputError('The PR is no longer open on the reviewed commit.', 409);
     }
     const requestedState = event === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED';
     if (latest?.state === requestedState && Number.isSafeInteger(latest.id)) {
       return { url: `${prURL(link)}#pullrequestreview-${latest.id}`, alreadyPosted: true };
+    }
+    if (pr.draft) {
+      throw new InputError('Automatic GitHub posting is paused while the PR is a draft.', 409);
     }
     if (event === 'REQUEST_CHANGES' && latest?.state === 'APPROVED') {
       throw new InputError('This account already approved the reviewed commit.', 409);

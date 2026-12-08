@@ -315,6 +315,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       created_at: timestamp,
     });
     github.pulls[2].requested_reviewers.push({ login: 'rob' });
+    github.pulls[2].draft = true;
     github.timeline[3].push(review(30));
     github.timeline[4].push({
       id: 40,
@@ -465,6 +466,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     assert.match(reviewerMessages[0].message, /Wait for my approval before posting/);
     assert.doesNotMatch(reviewerMessages[0].message, /Review Relay/);
     assert.match(reviewerMessages[1].message, /New commits landed.*my review is still requested/);
+    assert.match(reviewerMessages[1].message, /Skip waiting for CI or polling it/);
     assert.ok(reviewerMessages[1].message.includes(newHead.slice(0, 12)));
     assert.match(reviewerMessages[1].message, /Compare against the last reviewed commit/);
     const retry = (event) =>

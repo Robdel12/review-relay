@@ -41,7 +41,7 @@ export async function pollLink(link, api, previous = new Set()) {
     ];
   }
   const reviewing = link.role === 'reviewer';
-  if (reviewing && (pull.draft || !hasDirectReviewRequest(pull, link.login))) return result;
+  if (reviewing && !hasDirectReviewRequest(pull, link.login)) return result;
 
   const timeline = await api(
     `repos/${link.repo}/issues/${link.number}/timeline?per_page=100`,
@@ -55,7 +55,7 @@ export async function pollLink(link, api, previous = new Set()) {
 
     const reviews = await api(`${endpoint}/reviews?per_page=100`, true);
     const current = await api(endpoint);
-    if (current.state !== 'open' || current.draft || !hasDirectReviewRequest(current, link.login)) {
+    if (current.state !== 'open' || !hasDirectReviewRequest(current, link.login)) {
       return result;
     }
     const reviewsSinceRequest = reviews.filter(
