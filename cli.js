@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import { relayEnv } from './env.js';
 import { init } from './init.js';
 import {
   chatReference,
@@ -11,7 +12,8 @@ import {
   uuid,
 } from './protocol.js';
 
-const origin = `http://127.0.0.1:${process.env.PR_CHAT_PORT || 4317}`;
+const port = relayEnv(process.env, 'PORT');
+const origin = `http://127.0.0.1:${port || 4317}`;
 const urlPattern = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*(?![\w/])/gi;
 
 async function api(path, body, timeout = 24_000) {
@@ -26,7 +28,7 @@ async function api(path, body, timeout = 24_000) {
   try {
     response = await fetch(origin + path, { ...options, signal: AbortSignal.timeout(timeout) });
   } catch {
-    throw new Error('Review Relay is unavailable. Run pr-chat start.');
+    throw new Error('Review Relay is unavailable. Run review-relay start.');
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error?.message ?? data.error);
@@ -77,7 +79,7 @@ function linksFromPRCreation(input, chat) {
   if (
     input.tool_name !== 'Bash' ||
     typeof command !== 'string' ||
-    !/(?:^|[\s;&|])(?:\/opt\/homebrew\/bin\/)?gh\s+pr\s+create(?:\s|$)/.test(command)
+    !/(?:^|[\s;&|()])(?:\/opt\/homebrew\/bin\/)?gh\s+pr\s+create(?:\s|[;)]|$)/.test(command)
   )
     return [];
 
@@ -174,7 +176,7 @@ function activeChat() {
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'hook' && (args.length === 0 || args[0] === 'claude')) return hook(args[0]);
-  if (command === 'init') return init(args[0] ?? 'both', process.env.PR_CHAT_PORT);
+  if (command === 'init') return init(args[0] ?? 'both', port);
   if (command === 'start') return import('./app.js');
   if (command === 'list') {
     const data = await api('/api/state');
@@ -239,7 +241,7 @@ async function main() {
     return;
   }
   console.log(
-    'pr-chat init [codex|claude|both]\npr-chat start\npr-chat link <PR URL> [session reference] [--worktree <path>]\npr-chat unlink <PR URL>\npr-chat list\npr-chat dashboard\npr-chat cutover',
+    'review-relay init [codex|claude|both]\nreview-relay start\nreview-relay link <PR URL> [session reference] [--worktree <path>]\nreview-relay unlink <PR URL>\nreview-relay list\nreview-relay dashboard\nreview-relay cutover',
   );
 }
 

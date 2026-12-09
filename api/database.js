@@ -1,9 +1,16 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { relayEnv } from '../env.js';
 
-export const stateDirectory = (env = process.env) =>
-  env.PR_CHAT_STATE_DIR || join(homedir(), '.local/state/pr-chat');
+export function stateDirectory(env = process.env) {
+  const directory = join(homedir(), '.local/state/review-relay');
+  const legacy = join(homedir(), '.local/state/pr-chat');
+  return (
+    relayEnv(env, 'STATE_DIR') ||
+    (!existsSync(directory) && existsSync(legacy) ? legacy : directory)
+  );
+}
 
 export function reviewDatabase(directory) {
   return {
@@ -27,3 +34,5 @@ export function reviewDatabase(directory) {
     migrations: { directory: fileURLToPath(new URL('./migrations/', import.meta.url)) },
   };
 }
+
+import { existsSync } from 'node:fs';

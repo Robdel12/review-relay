@@ -231,17 +231,17 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   const env = {
     CODEX_HOME: codexHome,
     CLAUDE_CONFIG_DIR: claudeHome,
-    PR_CHAT_PORT: '0',
-    PR_CHAT_STATE_DIR: join(directory, 'state'),
-    PR_CHAT_LEGACY: join(directory, 'no-legacy'),
-    PR_CHAT_NOTIFIER: notifier,
-    PR_CHAT_OPEN: opener,
-    PR_CHAT_POLL_MS: '150',
-    PR_CHAT_BATCH_MS: '100',
-    PR_CHAT_GH: gh,
-    PR_CHAT_CODEX: codex,
-    PR_CHAT_CODEX_REVIEW_SKILL: skill,
-    PR_CHAT_CLAUDE: claude,
+    REVIEW_RELAY_PORT: '0',
+    REVIEW_RELAY_STATE_DIR: join(directory, 'state'),
+    REVIEW_RELAY_LEGACY: join(directory, 'no-legacy'),
+    REVIEW_RELAY_NOTIFIER: notifier,
+    REVIEW_RELAY_OPEN: opener,
+    REVIEW_RELAY_POLL_MS: '150',
+    REVIEW_RELAY_BATCH_MS: '100',
+    REVIEW_RELAY_GH: gh,
+    REVIEW_RELAY_CODEX: codex,
+    REVIEW_RELAY_CODEX_REVIEW_SKILL: skill,
+    REVIEW_RELAY_CLAUDE: claude,
   };
   let app = await startReviewRelay(env);
   t.after(() => app?.stop('test'));

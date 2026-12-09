@@ -51,22 +51,30 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     { mode: 0o700 },
   );
 
-  bridge = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  bridge = new WebSocketServer({
+    host: '127.0.0.1',
+    port: 0,
+    handleProtocols(offered) {
+      assert.ok(offered.has('review-relay.v1'));
+      assert.ok(offered.has('pr-chat.v1'));
+      return 'pr-chat.v1';
+    },
+  });
   await once(bridge, 'listening', { signal: t.signal });
   const connection = once(bridge, 'connection', { signal: t.signal }).then(([socket]) => ({
     socket,
     messages: on(socket, 'message', { signal: t.signal }),
   }));
   app = await startReviewRelay({
-    PR_CHAT_PORT: '0',
-    PR_CHAT_STATE_DIR: join(temp, 'state'),
-    PR_CHAT_LEGACY: join(temp, 'no-legacy'),
-    PR_CHAT_GH: gh,
-    PR_CHAT_CODEX: codex,
-    PR_CHAT_OPEN: '/usr/bin/true',
-    PR_CHAT_NOTIFIER: join(temp, 'no-notifier'),
-    PR_CHAT_ALLOW_HTTP: '1',
-    PR_CHAT_BATCH_MS: '0',
+    REVIEW_RELAY_PORT: '0',
+    REVIEW_RELAY_STATE_DIR: join(temp, 'state'),
+    REVIEW_RELAY_LEGACY: join(temp, 'no-legacy'),
+    REVIEW_RELAY_GH: gh,
+    REVIEW_RELAY_CODEX: codex,
+    REVIEW_RELAY_OPEN: '/usr/bin/true',
+    REVIEW_RELAY_NOTIFIER: join(temp, 'no-notifier'),
+    REVIEW_RELAY_ALLOW_HTTP: '1',
+    REVIEW_RELAY_BATCH_MS: '0',
   });
 
   const post = (path, data) =>

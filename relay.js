@@ -3,7 +3,7 @@ import {
   maxWebhook,
   normalizeEvent,
   normalizeLink,
-  protocol,
+  protocols,
   readBytes,
   repoName,
   safeEqual,
@@ -70,16 +70,19 @@ export default {
           .get('Sec-WebSocket-Protocol')
           ?.split(',')
           .map((value) => value.trim()) ?? [];
+      const protocol = protocols.find((value) => offers.includes(value));
       if (
         !env.BRIDGE_TOKEN ||
-        !offers.includes(protocol) ||
+        !protocol ||
         !offers.some((offer) => safeEqual(offer, env.BRIDGE_TOKEN))
       ) {
         return new Response(null, { status: 401 });
       }
       const inbox = env.INBOX.getByName('personal');
       return inbox.fetch(
-        new Request('https://inbox.internal/stream', { headers: { Upgrade: 'websocket' } }),
+        new Request('https://inbox.internal/stream', {
+          headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': protocol },
+        }),
       );
     }
     return new Response(null, { status: 404 });
@@ -112,7 +115,7 @@ export class Inbox extends DurableObject {
       return new Response(null, {
         status: 101,
         webSocket: client,
-        headers: { 'Sec-WebSocket-Protocol': protocol },
+        headers: { 'Sec-WebSocket-Protocol': request.headers.get('Sec-WebSocket-Protocol') },
       });
     }
 

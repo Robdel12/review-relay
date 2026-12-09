@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { startCricketApp } from '@robdel12/cricket';
+import { relayEnv } from '../env.js';
 import { createAgents } from './adapters/agents.js';
 import { createGitHub } from './adapters/github.js';
 import { createRelay } from './adapters/relay.js';
@@ -15,13 +16,13 @@ export async function startReviewRelay(env = process.env) {
   const home = homedir();
   const codexHome = env.CODEX_HOME || join(home, '.codex');
   const directory = stateDirectory(env);
-  const legacyPath = env.PR_CHAT_LEGACY || join(home, '.local/state/pr-chat-watch/links.json');
+  const legacyPath = relayEnv(env, 'LEGACY') || join(home, '.local/state/pr-chat-watch/links.json');
   const legacy = existsSync(legacyPath) ? JSON.parse(readFileSync(legacyPath, 'utf8')) : {};
   const config = Object.freeze({
     legacy,
-    pollMs: Math.max(Number(env.PR_CHAT_POLL_MS) || 120_000, 100),
-    batchMs: Number(env.PR_CHAT_BATCH_MS || 12_000),
-    allowLocalRelay: env.PR_CHAT_ALLOW_HTTP === '1',
+    pollMs: Math.max(Number(relayEnv(env, 'POLL_MS')) || 120_000, 100),
+    batchMs: Number(relayEnv(env, 'BATCH_MS') || 12_000),
+    allowLocalRelay: relayEnv(env, 'ALLOW_HTTP') === '1',
   });
 
   process.umask(0o077);
@@ -44,16 +45,17 @@ export async function startReviewRelay(env = process.env) {
         dashboard: createDashboard((error) =>
           logger.warn('dashboard.update.failed', { error: error.name }),
         ),
-        github: createGitHub(env.PR_CHAT_GH || '/opt/homebrew/bin/gh'),
+        github: createGitHub(relayEnv(env, 'GH') || '/opt/homebrew/bin/gh'),
         agents: createAgents({
           codex:
-            env.PR_CHAT_CODEX || join(home, '.codex/packages/app-server-daemon/current/bin/codex'),
+            relayEnv(env, 'CODEX') ||
+            join(home, '.codex/packages/app-server-daemon/current/bin/codex'),
           codexHome,
-          codexDefaultSkill: env.PR_CHAT_CODEX_REVIEW_SKILL,
-          claude: env.PR_CHAT_CLAUDE || join(home, '.local/bin/claude'),
+          codexDefaultSkill: relayEnv(env, 'CODEX_REVIEW_SKILL'),
+          claude: relayEnv(env, 'CLAUDE') || join(home, '.local/bin/claude'),
           claudeHome: env.CLAUDE_CONFIG_DIR || join(home, '.claude'),
-          notifier: env.PR_CHAT_NOTIFIER || '/opt/homebrew/bin/terminal-notifier',
-          opener: env.PR_CHAT_OPEN || '/usr/bin/open',
+          notifier: relayEnv(env, 'NOTIFIER') || '/opt/homebrew/bin/terminal-notifier',
+          opener: relayEnv(env, 'OPEN') || '/usr/bin/open',
           origin: () => origin,
         }),
         polling: { checking: false, error: false, lastPoll: null },
@@ -79,7 +81,7 @@ export async function startReviewRelay(env = process.env) {
   });
   const server = await startCricketApp(app, {
     host: '127.0.0.1',
-    port: Number(env.PR_CHAT_PORT || 4317),
+    port: Number(relayEnv(env, 'PORT') || 4317),
   });
   origin = server.origin;
 

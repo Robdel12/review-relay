@@ -11,15 +11,15 @@ You’ll need macOS, Node 24+, a signed-in GitHub CLI, and either Codex Desktop 
 ```sh
 npm ci
 npm link
-pr-chat init
-PR_CHAT_GH="$(command -v gh)" pr-chat start
+review-relay init
+REVIEW_RELAY_GH="$(command -v gh)" review-relay start
 ```
 
-`pr-chat init` adds hooks and a skill. Pass `codex` or `claude` to set up just one. In Codex, trust the hooks with `/hooks`. Then open the dashboard to see what’s linked. [Dashboard](http://127.0.0.1:4317) · [Manual Codex setup](docs/codex-hooks.md)
+`review-relay init` adds hooks and a skill. Pass `codex` or `claude` to set up just one. In Codex, trust the hooks with `/hooks`. Then open the dashboard to see what’s linked. [Dashboard](http://127.0.0.1:4317) · [Manual Codex setup](docs/codex-hooks.md)
 
 ## Link a PR
 
-Use `$pr-chat` in Codex or `/pr-chat <PR URL>` in Claude Code. You can also run `pr-chat link <PR URL>` from the chat. From a terminal, pass the chat link or Claude session ID as a second argument, such as `claude:<session-id>`. Add `--worktree <path>` if the PR has its own checkout.
+Use `$review-relay` in Codex or `/review-relay <PR URL>` in Claude Code. You can also run `review-relay link <PR URL>` from the chat. From a terminal, pass the chat link or Claude session ID as a second argument, such as `claude:<session-id>`. Add `--worktree <path>` if the PR has its own checkout.
 
 The hooks can link a PR you open with `gh pr create` or a review you start with your configured skill. To have Relay open chats for new review requests, pick an agent and a trusted local checkout in **Settings → Review chats**. Relay defaults to `pull-request-review` and falls back to a built-in prompt if the skill is missing. Open a new review chat from the delivery log or use **Copy attach command** for Claude Code.
 
@@ -36,7 +36,7 @@ In **Settings → Review chats**, you can let the agent post a 🏁 approval whe
 
 ## How a watch ends
 
-Closing or merging the PR moves it to History. You can also stop watching from the dashboard or run `pr-chat unlink <PR URL>`. When a PR merges, a reviewer chat linked to just that PR gets a note so you can check it and archive it.
+Closing or merging the PR moves it to History. You can also stop watching from the dashboard or run `review-relay unlink <PR URL>`. When a PR merges, a reviewer chat linked to just that PR gets a note so you can check it and archive it.
 
 ```mermaid
 flowchart LR

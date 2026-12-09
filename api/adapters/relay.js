@@ -1,4 +1,4 @@
-import { normalizeLink, protocol } from '../../protocol.js';
+import { normalizeLink, protocols } from '../../protocol.js';
 
 export function createRelay(store) {
   let socket;
@@ -52,7 +52,7 @@ export function createRelay(store) {
 
     const endpoint = new URL('/stream', url);
     endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
-    const connection = new WebSocket(endpoint, [protocol, token]);
+    const connection = new WebSocket(endpoint, [...protocols, token]);
     socket = connection;
     const deadline = setTimeout(() => {
       if (socket === connection && status !== 'connected') connection.close();

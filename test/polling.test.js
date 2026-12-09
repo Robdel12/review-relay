@@ -11,7 +11,7 @@ import { test } from 'node:test';
 test('polls new author and reviewer links, remembers deliveries, and archives merged PRs', {
   timeout: 25_000,
 }, async (t) => {
-  const temp = await mkdtemp(join(tmpdir(), 'pr-chat-poll-'));
+  const temp = await mkdtemp(join(tmpdir(), 'review-relay-poll-'));
   let app, origin;
   t.after(() => rm(temp, { recursive: true, force: true }));
   const fixture = join(temp, 'github.json');
@@ -28,7 +28,7 @@ test('polls new author and reviewer links, remembers deliveries, and archives me
     execFileSync(process.execPath, [cli.pathname, ...args], {
       encoding: 'utf8',
       input,
-      env: { ...process.env, PR_CHAT_PORT: new URL(origin).port, ...env },
+      env: { ...process.env, REVIEW_RELAY_PORT: new URL(origin).port, ...env },
     }).trim();
   const hook = (session, event, input = {}) =>
     runCLI(
@@ -113,15 +113,15 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
         ...process.env,
         CODEX_HOME: join(temp, 'codex-home'),
         CLAUDE_CONFIG_DIR: join(temp, 'claude-home'),
-        PR_CHAT_PORT: '0',
-        PR_CHAT_STATE_DIR: join(temp, 'state'),
-        PR_CHAT_LEGACY: legacy,
-        PR_CHAT_GH: gh,
-        PR_CHAT_CODEX: codex,
-        PR_CHAT_OPEN: '/usr/bin/true',
-        PR_CHAT_NOTIFIER: join(temp, 'disabled-notifier'),
-        PR_CHAT_BATCH_MS: '100',
-        PR_CHAT_POLL_MS: '150',
+        REVIEW_RELAY_PORT: '0',
+        REVIEW_RELAY_STATE_DIR: join(temp, 'state'),
+        REVIEW_RELAY_LEGACY: legacy,
+        REVIEW_RELAY_GH: gh,
+        REVIEW_RELAY_CODEX: codex,
+        REVIEW_RELAY_OPEN: '/usr/bin/true',
+        REVIEW_RELAY_NOTIFIER: join(temp, 'disabled-notifier'),
+        REVIEW_RELAY_BATCH_MS: '100',
+        REVIEW_RELAY_POLL_MS: '150',
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -258,7 +258,11 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
         cwd: temp,
         tool_name: 'Bash',
         tool_input: {
-          command: 'gh pr create --head stack-checked-out\ngh pr create --head stack-branch-only',
+          command: [
+            'first=$(gh pr create --head stack-checked-out) || exit $?',
+            'second=$(gh pr create --head stack-branch-only) || exit $?',
+            'printf "%s\\n" "$first" "$second"',
+          ].join('\n'),
         },
         tool_response: [
           `https://github.com/${repo}/pull/5`,

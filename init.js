@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
-const skill = new URL('./skills/pr-chat/SKILL.md', import.meta.url);
+const skill = new URL('./skills/review-relay/SKILL.md', import.meta.url);
 const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 
 function readSettings(path) {
@@ -48,8 +48,9 @@ function plan(agent, port) {
     : process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   const { file, data } = readSettings(join(directory, codex ? 'hooks.json' : 'settings.json'));
   const hookArgs = codex ? 'hook' : 'hook claude';
-  const prefix = 'PR_CHAT_INIT=1 ';
-  const portAssignment = port ? `PR_CHAT_PORT=${shellQuote(port)} ` : '';
+  const prefix = 'REVIEW_RELAY_INIT=1 ';
+  const oldPrefix = 'PR_CHAT_INIT=1 ';
+  const portAssignment = port ? `REVIEW_RELAY_PORT=${shellQuote(port)} ` : '';
   const command = `${prefix}${portAssignment}${shellQuote(process.execPath)} ${shellQuote(cli)} ${hookArgs}`;
   const events = [
     { name: 'UserPromptSubmit', async: codex },
@@ -73,12 +74,17 @@ function plan(agent, port) {
         return (
           hook?.type === 'command' &&
           typeof previous === 'string' &&
-          ((previous.startsWith(prefix) && previous.endsWith(` ${hookArgs}`)) ||
+          (((previous.startsWith(prefix) || previous.startsWith(oldPrefix)) &&
+            previous.endsWith(` ${hookArgs}`)) ||
             (codex && /(?:^|\/)pr-chat['"]? hook$/.test(previous)))
         );
       });
     if (existing) {
-      if (existing.command.startsWith(prefix) && existing.command !== command) {
+      if (
+        (existing.command.startsWith(prefix) ||
+          (!codex && existing.command.startsWith(oldPrefix))) &&
+        existing.command !== command
+      ) {
         existing.command = command;
         changed = true;
       }
@@ -93,7 +99,7 @@ function plan(agent, port) {
     groups.push({ ...(event.matcher ? { matcher: event.matcher } : {}), hooks: [handler] });
     changed = true;
   }
-  return { file, data, changed, skillFile: join(directory, 'skills', 'pr-chat', 'SKILL.md') };
+  return { file, data, changed, skillFile: join(directory, 'skills', 'review-relay', 'SKILL.md') };
 }
 
 function writeSettings(file, data) {
@@ -109,7 +115,7 @@ function writeSettings(file, data) {
 
 export function init(target, port) {
   if (!['codex', 'claude', 'both'].includes(target))
-    throw new Error('Usage: pr-chat init [codex|claude|both]');
+    throw new Error('Usage: review-relay init [codex|claude|both]');
   const agents = target === 'both' ? ['codex', 'claude'] : [target];
   for (const { file, data, changed, skillFile } of agents.map((agent) => plan(agent, port))) {
     if (changed) writeSettings(file, data);
@@ -123,8 +129,8 @@ export function init(target, port) {
       console.log(`Kept existing ${skillFile}`);
     }
   }
-  console.log('Run pr-chat start if Review Relay is offline.');
+  console.log('Run review-relay start if Review Relay is offline.');
   if (agents.includes('codex')) console.log('Open /hooks in Codex to review and trust new hooks.');
   if (agents.includes('claude'))
-    console.log('Open or resume Claude Code and use /pr-chat <PR URL> to link it.');
+    console.log('Open or resume Claude Code and use /review-relay <PR URL> to link it.');
 }

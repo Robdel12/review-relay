@@ -1,12 +1,14 @@
 # Codex setup
 
-Run `pr-chat init codex` to install the skill and add hooks to your existing configuration. Review and trust new hooks in Codex with `/hooks`.
+Run `review-relay init codex` to install the skill and add hooks to your existing configuration. Review and trust new hooks in Codex with `/hooks`.
+
+An existing trusted `pr-chat hook` entry keeps working when that command points to the new CLI. Keep the entry and command until you trust the new hook.
 
 ## Manual setup
 
-With `pr-chat` on your PATH, copy the [skill](../skills/pr-chat/SKILL.md) to `~/.codex/skills/pr-chat/SKILL.md`. Invoke `$pr-chat` in a chat that already knows its PR, or include the PR URL.
+With `review-relay` on your PATH, copy the [skill](../skills/review-relay/SKILL.md) to `~/.codex/skills/review-relay/SKILL.md`. Invoke `$review-relay` in a chat that already knows its PR, or include the PR URL.
 
-Add these entries to `~/.codex/hooks.json`, merging them with any hooks you already have. Replace `pr-chat` with its absolute path if Codex uses a different PATH.
+Add these entries to `~/.codex/hooks.json`, merging them with any hooks you already have. Replace `review-relay` with its absolute path if Codex uses a different PATH.
 
 ```json
 {
@@ -14,7 +16,7 @@ Add these entries to `~/.codex/hooks.json`, merging them with any hooks you alre
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "pr-chat hook", "async": true, "timeout": 25 }
+          { "type": "command", "command": "review-relay hook", "async": true, "timeout": 25 }
         ]
       }
     ],
@@ -22,7 +24,7 @@ Add these entries to `~/.codex/hooks.json`, merging them with any hooks you alre
       {
         "matcher": "^Bash$",
         "hooks": [
-          { "type": "command", "command": "pr-chat hook", "async": true, "timeout": 25 }
+          { "type": "command", "command": "review-relay hook", "async": true, "timeout": 25 }
         ]
       }
     ]

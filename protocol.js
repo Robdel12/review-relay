@@ -1,4 +1,4 @@
-export const protocol = 'pr-chat.v1';
+export const protocols = ['review-relay.v1', 'pr-chat.v1'];
 export const defaultReviewSkill = 'pull-request-review';
 export const skillName = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 export const maxWebhook = 2 * 1024 * 1024;
