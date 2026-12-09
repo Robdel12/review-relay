@@ -165,6 +165,26 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     );
     await send(review);
 
+    const draftReview = {
+      ...normalizeEvent(
+        'pull_request_review',
+        {
+          action: 'submitted',
+          repository: payload.repository,
+          pull_request: { number: 1, state: 'open', draft: true },
+          review: { id: 43, state: 'changes_requested', user: { login: 'colleague' } },
+        },
+        watch,
+      ),
+      id: `${watch.id}:${randomUUID()}`,
+      link: watch.id,
+      received: Date.now(),
+    };
+    await send(draftReview);
+    await waitFor((view) =>
+      view.events.some((event) => event.id === draftReview.id && event.status === 'queued'),
+    );
+
     await send({ ...review, id: `${watch.id}:${randomUUID()}`, kind: 'merged' });
     const history = await waitFor((view) =>
       view.links.some((link) => link.id === watch.id && link.status === 'merged'),
@@ -173,8 +193,9 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     assert.equal(history.events.filter((event) => event.id === review.id).length, 1);
     assert.equal(history.events.find((event) => event.kind === 'merged').status, 'archived');
     const sent = (await readFile(deliveries, 'utf8')).trim().split('\n').map(JSON.parse);
-    assert.equal(sent.length, 1);
+    assert.equal(sent.length, 2);
     assert.match(sent[0], /issuecomment-42/);
+    assert.match(sent[1], /pullrequestreview-43/);
     await messages.return();
   } finally {
     await reader.cancel();

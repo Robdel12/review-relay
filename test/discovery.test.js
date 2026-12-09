@@ -390,13 +390,6 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   await post('/api/approval-check', { ...approval, chat: randomUUID() }, 409);
   await post('/api/approval-check', { ...approval, head: 'b'.repeat(40) }, 409);
   await post('/api/review-post-check', changeRequest, 403);
-  const draftPost = await post('/api/approval-check', approval, 409);
-  assert.match(
-    draftPost.error?.message ?? draftPost.error,
-    /posting is paused while the PR is a draft/,
-  );
-  github[2].pull.draft = false;
-  await publish();
   assert.deepEqual(await post('/api/approval-check', approval), {
     login: 'rob',
     head,
@@ -443,6 +436,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   const claudeEnabled = await waitFor((view) => view.reviewDiscovery?.provider === 'claude');
   request(2, Date.now());
   request(5, Date.now());
+  github[5].pull.draft = true;
   await publish();
   const after = await waitFor(
     (view) =>

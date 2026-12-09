@@ -135,9 +135,6 @@ export function createGitHub(gh) {
     if (latest?.state === requestedState && Number.isSafeInteger(latest.id)) {
       return { url: `${prURL(link)}#pullrequestreview-${latest.id}`, alreadyPosted: true };
     }
-    if (pr.draft) {
-      throw new InputError('Automatic GitHub posting is paused while the PR is a draft.', 409);
-    }
     if (event === 'REQUEST_CHANGES' && latest?.state === 'APPROVED') {
       throw new InputError('This account already approved the reviewed commit.', 409);
     }

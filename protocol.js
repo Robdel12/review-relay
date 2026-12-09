@@ -71,7 +71,6 @@ export function normalizeEvent(type, payload, link) {
       ? { kind: 'requested', head }
       : null;
   }
-  if (pr.draft && type !== 'issue_comment') return null;
 
   const author = type === 'pull_request_review' ? payload.review?.user : payload.comment?.user;
   if (!author?.login || author.type === 'Bot' || author.login.toLowerCase() === link.login)

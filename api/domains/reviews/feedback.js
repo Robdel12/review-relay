@@ -84,7 +84,7 @@ export function chatMessage(link, events, skill, posting) {
     requests.push('PR conversation comments that explicitly request revisions');
   }
   const reviewRequest = requests.length
-    ? `After pushing the verified fix, confirm the PR is open, ready for review, and its head matches the commit you pushed. Use gh to request re-review on GitHub only from the authors of the linked ${requests.join(' or ')} whose feedback you addressed. Skip anyone with a pending review request or whose request was dismissed or superseded.`
+    ? `After pushing the verified fix, confirm the PR is open and its head matches the commit you pushed. Use gh to request re-review on GitHub only from the authors of the linked ${requests.join(' or ')} whose feedback you addressed. Skip anyone with a pending review request or whose request was dismissed or superseded. If GitHub rejects a review request, report the reason in chat.`
     : 'Leave review requests for me.';
   return [
     `New GitHub review feedback on ${url}.`,

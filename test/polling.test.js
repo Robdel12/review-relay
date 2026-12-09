@@ -308,6 +308,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       { ...review(13), state: 'approved', body: 'Looks good to me.' },
       { ...review(14), state: 'commented', body: 'Please cover the empty case.' },
     );
+    github.pulls[1].draft = true;
     github.timeline[2].push({
       id: 18,
       event: 'review_requested',
@@ -357,15 +358,10 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       }),
       conversation(25, '# REVISE\n\nMy own note.', { user: { login: 'rob' } }),
       conversation(26, '# REVISE\n\n## Findings\nCover the empty case.'),
-      review(28),
     );
-    github.pulls[1].draft = true;
     github.timeline[2].push(conversation(27, '# REVISE\n\nReviewer chats ignore this.'));
     await publish();
     await waitFor((view) => hasEvent(view, 1, 'conversation-review', 'queued'));
-    // Remove the draft-only fixture before marking the PR ready for the next round.
-    github.timeline[1] = github.timeline[1].filter((entry) => entry.id !== 28);
-    github.pulls[1].draft = false;
     github.reviews[2].push({
       user: { login: 'rob' },
       state: 'COMMENTED',
@@ -437,7 +433,10 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       message.includes('#issuecomment-26'),
     );
     assert.match(conversationContext, /Leave draft PRs in draft/);
-    assert.match(conversationContext, /After pushing the verified fix.*ready for review/);
+    assert.match(
+      conversationContext,
+      /confirm the PR is open and its head matches the commit you pushed/,
+    );
     assert.match(
       conversationContext,
       /After pushing the verified fix.*PR conversation comments that explicitly request revisions whose feedback you addressed/,

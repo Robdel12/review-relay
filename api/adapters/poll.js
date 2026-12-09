@@ -102,7 +102,6 @@ export async function pollLink(link, api, previous = new Set()) {
       });
     }
   }
-  if (pull.draft) return result;
   const since = encodeURIComponent(new Date(link.created).toISOString());
   const comments = await api(`${endpoint}/comments?per_page=100&since=${since}`, true);
   for (const comment of comments) {
