@@ -4,6 +4,30 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { uuid } from '../../protocol.js';
 
+const codexServerTimeoutMs = 60_000;
+const codexShutdownTimeoutMs = 5_000;
+
+async function stopCodexServer(child) {
+  const timeout = AbortSignal.timeout(codexShutdownTimeoutMs);
+  const closed = once(child, 'close', { signal: timeout });
+  child.stdin.end();
+
+  let code;
+  try {
+    [code] = await closed;
+  } catch (error) {
+    if (!timeout.aborted || error.cause !== timeout.reason) throw error;
+    if (child.exitCode === null && child.signalCode === null) {
+      const killed = once(child, 'close', { signal: AbortSignal.timeout(codexShutdownTimeoutMs) });
+      child.kill('SIGKILL');
+      await killed;
+      return;
+    }
+    code = child.exitCode;
+  }
+  if (code !== 0) throw new Error('Codex app-server did not shut down cleanly');
+}
+
 async function withCodexServer({ codex, codexHome, cwd }, run) {
   const child = spawn(codex, ['app-server', '--listen', 'stdio://'], {
     cwd,
@@ -12,7 +36,7 @@ async function withCodexServer({ codex, codexHome, cwd }, run) {
   });
   const messages = createInterface({ input: child.stdout });
   const lifetime = new AbortController();
-  const timeout = AbortSignal.timeout(20_000);
+  const timeout = AbortSignal.timeout(codexServerTimeoutMs);
   const signal = AbortSignal.any([lifetime.signal, timeout]);
   child.on('error', (error) => lifetime.abort(error));
   child.stdin.on('error', (error) => lifetime.abort(error));
@@ -20,9 +44,11 @@ async function withCodexServer({ codex, codexHome, cwd }, run) {
   child.once('exit', () => lifetime.abort(new Error('Codex app-server disconnected')));
 
   let sequence = 0;
+  let phase = 'startup';
   const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
 
   async function request(method, params) {
+    phase = method;
     signal.throwIfAborted();
     const id = ++sequence;
     const { promise, resolve, reject } = Promise.withResolvers();
@@ -56,11 +82,14 @@ async function withCodexServer({ codex, codexHome, cwd }, run) {
     });
     send({ method: 'initialized' });
     const result = await run(request);
-    const closed = once(child, 'close', { signal: timeout });
-    child.stdin.end();
-    const [code] = await closed;
-    if (code !== 0) throw new Error('Codex app-server did not shut down cleanly');
+    phase = 'shutdown';
+    await stopCodexServer(child);
     return result;
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      error.phase = phase;
+    }
+    throw error;
   } finally {
     messages.close();
     child.stdin.destroy();

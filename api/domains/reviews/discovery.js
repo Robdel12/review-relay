@@ -220,7 +220,11 @@ export function createDiscovery({
           if (id) await notify(id);
         } catch (error) {
           failed = true;
-          logger.warn('review-discovery.pr.failed', { number, error: error.name });
+          logger.warn('review-discovery.pr.failed', {
+            number,
+            error: error.name,
+            ...(error.phase ? { phase: error.phase } : {}),
+          });
         }
       }
       status.result = { config, lastCheck: Date.now(), error: failed };

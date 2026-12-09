@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { startReviewRelay } from '../api/runtime.js';
 
 test('starts fresh review chats, links the actual agent session, and remembers launches', {
-  timeout: 20_000,
+  timeout: 30_000,
 }, async (t) => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'rr-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -190,7 +190,15 @@ test('starts fresh review chats, links the actual agent session, and remembers l
             log(message);
             console.log(JSON.stringify({ id: message.id, result }));
           })
-          .on('close', () => log({ method: 'closed' }));
+          .on('close', () => {
+            log({ method: 'closed' });
+            if (readLog().some((row) =>
+              row.pid === process.pid && row.method === 'thread/name/set' &&
+              row.params.threadId === '${codexId}'
+            )) {
+              setInterval(() => {}, 10_000);
+            }
+          });
       } else process.exit(1);
     `,
     ),
