@@ -3,27 +3,51 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="light dark">
+    <script src="/theme.js"></script>
     <title>Review Relay</title>
     <link rel="stylesheet" href="/styles.css">
     <script type="module" src="/ui.js"></script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="frame toolbar">
-        <div class="identity">
-          <span class="logomark" aria-hidden="true"><i></i><i></i><i></i></span> Review Relay
-        </div>
-        <div class="toolbar-actions">
-          <button class="relay-button" type="button" id="settings-control" aria-label="Settings">
-            <span class="pulse" aria-hidden="true"></span>
-            <span id="relay-label">Connecting</span>
-            <span class="chevron" aria-hidden="true"></span>
-          </button>
-          <button type="button" class="primary" id="new-link">
-            <span class="plus" aria-hidden="true">+</span> Link PR
-          </button>
-        </div>
+    <header class="frame topbar">
+      <div class="identity">
+        <svg class="logomark" viewBox="0 0 40 24" aria-hidden="true">
+          <path d="M6 12 C 14 -2, 26 26, 34 12" />
+          <circle cx="6" cy="12" r="4.5" />
+          <circle cx="34" cy="12" r="4.5" />
+        </svg>
+        Review Relay
+      </div>
+      <div class="toolbar-actions">
+        <button class="relay-button" type="button" id="settings-control" aria-label="Settings">
+          <span class="pulse" aria-hidden="true"></span>
+          <span id="relay-label">Connecting</span>
+          <svg class="gear" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6Zm6 3.6-1.5.3a4.6 4.6 0 0 1-.5 1.2l.9 1.3-1.2 1.2-1.3-.9a4.6 4.6 0 0 1-1.2.5L8.9 14H7.1l-.3-1.6a4.6 4.6 0 0 1-1.2-.5l-1.3.9-1.2-1.2.9-1.3a4.6 4.6 0 0 1-.5-1.2L2 8.9V7.1l1.5-.3c.1-.4.3-.8.5-1.2l-.9-1.3 1.2-1.2 1.3.9c.4-.2.8-.4 1.2-.5L7.1 2h1.8l.3 1.5c.4.1.8.3 1.2.5l1.3-.9 1.2 1.2-.9 1.3c.2.4.4.8.5 1.2l1.5.3Z"
+            />
+          </svg>
+        </button>
+        <button type="button" class="theme-button" id="theme-toggle">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <g class="theme-icon sun">
+              <circle cx="10" cy="10" r="3.5" />
+              <path
+                d="M10 1.5v2.5M10 16v2.5M1.5 10H4M16 10h2.5M4 4l1.8 1.8M14.2 14.2 16 16M4 16l1.8-1.8M14.2 5.8 16 4"
+              />
+            </g>
+            <path
+              class="theme-icon moon"
+              d="M15.5 12.6A6.5 6.5 0 0 1 7.4 4.5a6.5 6.5 0 1 0 8.1 8.1Z"
+            />
+            <g class="theme-icon system">
+              <circle cx="10" cy="10" r="7" />
+              <path class="half" d="M10 3a7 7 0 0 1 0 14Z" />
+            </g>
+          </svg>
+        </button>
+        <button type="button" class="primary" id="new-link">Link a PR</button>
       </div>
     </header>
     <main class="frame">
@@ -31,38 +55,29 @@
         <span id="setup-copy"></span>
         <button type="button" class="text-button" id="setup-action">Relay settings</button>
       </div>
+      <h1 class="summary" id="summary" aria-live="polite">Plugging in…</h1>
       <div class="columns">
-        <section class="pull-requests" aria-labelledby="links-title">
-          <div class="section-heading pull-requests-heading">
-            <div class="heading-label">
-              <h1 id="links-title">Linked pull requests</h1>
-              <span class="count" id="active-count"></span>
-            </div>
-            <fieldset
-              class="role-filters"
-              id="role-filters"
-              aria-label="Filter pull requests by role"
-            >
-              <label class="role-option"
-                ><input type="radio" name="role-filter" value="all" checked><span>All</span></label
-              >
-              <label class="role-option"
-                ><input type="radio" name="role-filter" value="reviewer">
-                <span>Reviewer</span></label
-              >
-              <label class="role-option"
-                ><input type="radio" name="role-filter" value="author"><span>Author</span></label
-              >
-            </fieldset>
-          </div>
-          <div id="links"></div>
+        <div class="board">
+          <section class="lane" aria-labelledby="review-title">
+            <h2 id="review-title">Reviewing <span class="count" id="review-count"></span></h2>
+            <div id="review-links"></div>
+          </section>
+          <section class="lane" aria-labelledby="author-title">
+            <h2 id="author-title">
+              Your pull requests <span class="count" id="author-count"></span>
+            </h2>
+            <div id="author-links"></div>
+          </section>
           <details class="archive" id="archive" hidden>
-            <summary><span>History</span><span class="count" id="archive-count"></span></summary>
+            <summary>
+              Unplugged <span class="count" id="archive-count"></span>
+              <span class="archive-note">Merged, closed, or no longer watched</span>
+            </summary>
             <div id="archived-links"></div>
           </details>
-        </section>
+        </div>
         <section aria-labelledby="activity-title" class="activity">
-          <div class="section-heading"><h2 id="activity-title">Delivery log</h2></div>
+          <h2 id="activity-title">Sent to your chats</h2>
           <div id="events"></div>
         </section>
       </div>
@@ -83,7 +98,7 @@
           ></label
         >
         <label
-          >Session reference<input
+          >Chat session<input
             name="chat"
             required
             placeholder="codex://threads/… or claude:…"
@@ -116,7 +131,7 @@
         <button type="button" class="icon" data-close aria-label="Close">×</button>
       </div>
       <form id="poll-form">
-        <label for="poll-minutes">Poll interval</label>
+        <label for="poll-minutes">Check GitHub every</label>
         <div class="poll-controls">
           <input
             id="poll-minutes"
@@ -141,8 +156,8 @@
           <label for="review-provider">Open in</label>
           <select name="provider" id="review-provider">
             <option value="off">Off</option>
-            <option value="codex">Codex · GPT-6.2 Sol</option>
-            <option value="claude">Claude Code · Opus 5.5</option>
+            <option value="codex">Codex (GPT-6.2 Sol)</option>
+            <option value="claude">Claude Code (Opus 5.5)</option>
           </select>
           <div id="review-checkout" hidden>
             <label for="review-repo">GitHub repository</label>

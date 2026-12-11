@@ -18,12 +18,7 @@ const dates = new Intl.DateTimeFormat(undefined, {
   hour: 'numeric',
   minute: '2-digit',
 });
-const linkRole = { author: 'Author', reviewer: 'Reviewer' };
-const emptyLinks = {
-  all: 'No linked pull requests.',
-  reviewer: 'No linked PRs to review.',
-  author: 'No linked PRs you authored.',
-};
+const linkRole = { author: 'Yours', reviewer: 'Reviewed' };
 const relayLabels = {
   unpaired: 'Relay not paired',
   connecting: 'Connecting',
@@ -38,7 +33,7 @@ const statusLabels = {
   failed: 'Failed',
   skipped: 'Skipped',
   archived: 'Archived',
-  stopped: 'Stopped',
+  stopped: 'Unplugged',
   merged: 'Merged',
   closed: 'Closed',
 };
@@ -97,8 +92,37 @@ function toast(message) {
   }, 4500);
 }
 
-function row(link, mode) {
+function chatAction(item, label, className) {
+  if (item.provider === 'claude') return claudeCommandButton(item, label, className);
+  return anchor(`codex://threads/${item.thread}`, label, className);
+}
+
+function cord(plugged) {
+  const [d, cy] = plugged
+    ? ['M3 14 C 22 0, 40 28, 62 14', '14']
+    : ['M3 8 C 16 32, 42 32, 54 22', '8'];
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'cord');
+  svg.setAttribute('viewBox', '0 0 64 28');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', d);
+  const end = document.createElementNS(svg.namespaceURI, 'circle');
+  end.setAttribute('cx', '3');
+  end.setAttribute('cy', cy);
+  end.setAttribute('r', '3.5');
+  svg.append(end, path);
+  return svg;
+}
+
+function row(link, mode, entering) {
+  const open = link.status === 'open';
   const line = node('article', 'pr-row');
+  line.dataset.provider = link.provider;
+  if (entering !== undefined) {
+    line.classList.add('entering');
+    line.style.setProperty('--i', entering);
+  }
   const title = node('div');
   title.append(
     anchor(
@@ -108,67 +132,89 @@ function row(link, mode) {
     ),
   );
   const metadata = node('div', 'meta');
-  metadata.append(
-    node('span', 'pr-number', `#${link.number}`),
-    node('span', null, link.repo),
-    node('span', 'pr-role', linkRole[link.role]),
-  );
-  if (link.status !== 'open') metadata.append(node('span', null, statusLabels[link.status]));
-  else if (mode === 'push' && !link.subscribed)
-    metadata.append(node('span', null, 'Waiting for relay'));
+  metadata.append(node('span', 'pr-number', `#${link.number}`), node('span', null, link.repo));
+  const waiting = open && mode === 'push' && !link.subscribed;
+  if (!open || waiting) {
+    const state = node('span', 'state', waiting ? 'Waiting for relay' : statusLabels[link.status]);
+    state.dataset.status = waiting ? 'waiting' : link.status;
+    metadata.append(state);
+  }
+  if (!open && link.role) metadata.append(node('span', null, linkRole[link.role]));
   title.append(metadata);
   const actions = node('div', 'pr-options');
-  if (link.provider === 'claude') {
-    const label = link.attach_id ? 'Copy attach command' : 'Copy resume command';
-    actions.append(claudeCommandButton(link, label, 'chat-link'));
-  } else {
-    const chat = anchor(`codex://threads/${link.thread}`, 'Open chat', 'chat-link');
-    chat.setAttribute('aria-label', `Open chat for PR #${link.number}`);
-    actions.append(chat);
-  }
-  if (link.status === 'open') {
-    const stop = node('button', 'stop', 'Stop');
+  actions.append(cord(open));
+  const claude = link.provider === 'claude';
+  const label = claude ? `Copy ${link.attach_id ? 'attach' : 'resume'} command` : 'Open in Codex';
+  const chat = chatAction(link, label, 'jack');
+  if (!claude) chat.setAttribute('aria-label', `Open Codex chat for PR #${link.number}`);
+  actions.append(chat);
+  if (open) {
+    const stop = node('button', 'unplug', 'Unplug');
     stop.type = 'button';
+    stop.title = 'Stop watching this PR';
     stop.setAttribute('aria-label', `Stop watching PR #${link.number}`);
     stop.addEventListener('click', async () => {
       stop.disabled = true;
       try {
         await save(`/api/links/${link.id}`, {});
-        toast(`Stopped watching #${link.number}.`);
+        toast(`Unplugged #${link.number}. It won’t send updates anymore.`);
       } catch (error) {
         stop.disabled = false;
         toast(error.message);
       }
     });
-    actions.append(stop);
+    metadata.append(stop);
   }
   line.append(title, actions);
   return line;
+}
+
+const days = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  month: 'short',
+  day: 'numeric',
+});
+const times = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+function dayLabeler() {
+  const date = new Date();
+  const today = date.toDateString();
+  date.setDate(date.getDate() - 1);
+  const yesterday = date.toDateString();
+  return (timestamp) => {
+    const day = new Date(timestamp).toDateString();
+    if (day === today) return 'Today';
+    if (day === yesterday) return 'Yesterday';
+    return days.format(timestamp);
+  };
 }
 
 function eventRow(event) {
   const line = node('article', 'activity-line');
   line.dataset.status = event.status;
   const claude = event.provider === 'claude';
-  line.append(
-    claude
-      ? claudeCommandButton(event, activity[event.kind], 'text-button event-label')
-      : anchor(`codex://threads/${event.thread}`, activity[event.kind], 'event-label'),
-  );
-  let status = statusLabels[event.status] ?? event.status;
-  if (event.kind === 'review-queued') {
-    status = 'Queued in Codex';
-  }
-  if (event.status === 'pending') {
-    status = claude ? 'Waiting for Claude Code' : event.sentAt ? 'Requeueing' : 'Waiting';
-  }
+  line.append(chatAction(event, activity[event.kind], 'event-label'));
+  const title = titles.get(`${event.repo}#${event.number}`);
+  const pr = node('div', 'event-pr', title ? `#${event.number} ${title}` : `#${event.number}`);
+  if (title) pr.title = title;
+  line.append(pr);
+  const status =
+    event.status === 'pending'
+      ? claude
+        ? 'Waiting for Claude Code'
+        : event.sentAt
+          ? 'Requeueing'
+          : 'Waiting'
+      : event.kind === 'review-queued'
+        ? 'Queued in Codex'
+        : (statusLabels[event.status] ?? event.status);
   const metadata = node('div', 'meta');
-  const statusText = node('span', null, status);
+  const statusText = node('span', 'event-status', status);
   if (event.sentAt) statusText.title = `Last sent ${dates.format(event.sentAt)}`;
-  metadata.append(
-    node('span', null, `#${event.number} · ${dates.format(event.received)} ·`),
-    statusText,
-  );
+  const time = node('time', null, times.format(event.received));
+  time.dateTime = new Date(event.received).toISOString();
+  time.title = dates.format(event.received);
+  metadata.append(time, statusText);
   if (event.canRetry) {
     const label = event.status === 'failed' ? 'Retry' : 'Requeue';
     const retry = node('button', 'text-button', label);
@@ -193,26 +239,75 @@ function eventRow(event) {
   return line;
 }
 
-let state;
-const roleFilters = $('role-filters');
-function renderLinks(links, mode) {
-  const role = roleFilters.querySelector('input:checked').value;
-  const visible = role === 'all' ? links : links.filter((link) => link.role === role);
-  const live = visible.filter((link) => link.status === 'open');
-  const archived = visible.filter((link) => link.status !== 'open');
-  const renderRow = (link) => row(link, mode);
-  $('active-count').textContent = live.length;
-  $('archive-count').textContent = archived.length;
-  $('archive').hidden = !archived.length;
-  $('links').replaceChildren(
-    ...(live.length ? live.map(renderRow) : [node('p', 'empty', emptyLinks[role])]),
-  );
-  $('archived-links').replaceChildren(...archived.map(renderRow));
+let titles = new Map();
+let titlesKey;
+
+function renderEvents(events) {
+  if (!events.length) {
+    $('events').replaceChildren(
+      node('p', 'empty', 'Nothing sent yet. New reviews and feedback will show up here.'),
+    );
+    return;
+  }
+  const dayLabel = dayLabeler();
+  let previous;
+  const lines = events.flatMap((event) => {
+    const label = dayLabel(event.received);
+    const line = eventRow(event);
+    if (label === previous) return [line];
+    previous = label;
+    return [node('h3', 'day', label), line];
+  });
+  $('events').replaceChildren(...lines);
 }
 
-roleFilters.addEventListener('change', () => {
-  if (state) renderLinks(state.links, state.delivery.mode);
-});
+let state;
+const shown = new Set();
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+function summary(reviewing, authored) {
+  if (!reviewing && !authored) return 'All quiet. Nothing is plugged in right now.';
+  if (!authored) return `You’re reviewing ${plural(reviewing, 'pull request', 'pull requests')}.`;
+  if (!reviewing) return `You have ${plural(authored, 'pull request', 'pull requests')} open.`;
+  return `You’re reviewing ${plural(reviewing, 'PR', 'PRs')} and have ${authored} of your own open.`;
+}
+
+function fillLane(id, links, mode, entering, empty) {
+  $(id).replaceChildren(
+    ...(links.length
+      ? links.map((link) => row(link, mode, shown.has(link.id) ? undefined : entering.next++))
+      : [node('p', 'empty', empty)]),
+  );
+}
+
+function renderLinks(links, mode) {
+  const live = links.filter((link) => link.status === 'open');
+  const archived = links.filter((link) => link.status !== 'open');
+  const reviewing = live.filter((link) => link.role === 'reviewer');
+  const authored = live.filter((link) => link.role === 'author');
+  const entering = { next: 0 };
+  $('summary').textContent = summary(reviewing.length, authored.length);
+  $('review-count').textContent = reviewing.length;
+  $('author-count').textContent = authored.length;
+  $('archive-count').textContent = archived.length;
+  $('archive').hidden = !archived.length;
+  fillLane(
+    'review-links',
+    reviewing,
+    mode,
+    entering,
+    'Nothing to review. New review requests land here.',
+  );
+  fillLane(
+    'author-links',
+    authored,
+    mode,
+    entering,
+    'None of your PRs are linked. Use Link a PR, or run /review-relay in a chat.',
+  );
+  $('archived-links').replaceChildren(...archived.map((link) => row(link, mode)));
+  for (const link of live) shown.add(link.id);
+}
 
 function discoveryMessage(review) {
   if (!review) return '';
@@ -260,7 +355,7 @@ function renderDelivery(data) {
 function pollingLabel(delivery) {
   return delivery.error
     ? 'GitHub check failed'
-    : `Polling · ${Math.round(delivery.interval / 60000)} min`;
+    : `Checking every ${plural(Math.round(delivery.interval / 60000), 'minute', 'minutes')}`;
 }
 
 function render(data) {
@@ -279,15 +374,18 @@ function render(data) {
     ? ''
     : `Last checked ${dates.format(reviewDiscovery.lastCheck)}.`;
   if (linksChanged) renderLinks(links, delivery.mode);
-  if (eventsChanged) {
-    $('events').replaceChildren(
-      ...(events.length ? events.map(eventRow) : [node('p', 'empty', 'No deliveries yet.')]),
-    );
+  const nextTitlesKey = JSON.stringify(links.map((link) => [link.repo, link.number, link.title]));
+  const titlesChanged = nextTitlesKey !== titlesKey;
+  if (titlesChanged) {
+    titlesKey = nextTitlesKey;
+    titles = new Map(links.map((link) => [`${link.repo}#${link.number}`, link.title]));
   }
+  if (eventsChanged || titlesChanged) renderEvents(events);
   renderDelivery(data);
 }
 
 $('new-link').addEventListener('click', () => $('link-dialog').showModal());
+
 function syncDiscoveryFields() {
   const enabled = $('review-provider').value !== 'off';
   $('review-checkout').hidden = !enabled;

@@ -25,6 +25,7 @@ export const dashboardAssets = [
   ['/', 'index.html', 'text/html'],
   ['/styles.css', 'styles.css', 'text/css'],
   ['/ui.js', 'ui.js', 'text/javascript'],
+  ['/theme.js', 'theme.js', 'text/javascript'],
 ].map(([path, file, contentType]) =>
   defineEndpoint({
     method: 'GET',
