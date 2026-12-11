@@ -136,8 +136,7 @@ export function createDiscovery({
       if (!(await canReserve(rows))) return null;
       return {
         skillName: await rows.reviewSkill(),
-        approveCleanReviews: await rows.approveCleanReviews(),
-        postChangesRequested: await rows.postChangesRequested(),
+        posting: await rows.reviewPosting(),
       };
     });
     if (!preferences) return null;
@@ -159,7 +158,7 @@ export function createDiscovery({
         ...preferences,
         reserve,
         title: `🔎 PR: ${pr.title} (#${number})`,
-        pullRequest: fields,
+        pullRequest: { ...fields, login },
       });
       if (!launch) return null;
       const { thread, attachId } = launch;

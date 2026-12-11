@@ -128,9 +128,17 @@ async function hook(provider = 'codex') {
   } catch {
     return;
   }
-  if (typeof input?.session_id !== 'string' || !uuid.test(input.session_id) || input.agent_id)
-    return;
+  if (typeof input?.session_id !== 'string' || !uuid.test(input.session_id)) return;
   const event = input.hook_event_name;
+  // Codex keeps the parent chat in session_id and puts the child in agent_id.
+  if (
+    input.agent_id &&
+    (provider !== 'codex' ||
+      event !== 'PostToolUse' ||
+      input.session_id.toLowerCase() === String(input.agent_id).toLowerCase())
+  ) {
+    return;
+  }
   const links = await hookLinks(input, provider);
   const output = {};
   if (links.length) {
@@ -212,6 +220,50 @@ async function main() {
       expect: values.expect,
     });
     console.log(`#${result.number} ${result.role} • ${result.status} • ${chatReference(result)}`);
+    return;
+  }
+  // Older review messages can still call this check.
+  if (command === 'check-review') {
+    const {
+      positionals: [pr, head, event, ...extra],
+      values: { thread },
+    } = parseArgs({ args, allowPositionals: true, options: { thread: { type: 'string' } } });
+    if (
+      extra.length ||
+      !parsePR(pr) ||
+      !/^[a-f0-9]{40}$/i.test(head) ||
+      !['APPROVE', 'REQUEST_CHANGES'].includes(event)
+    ) {
+      throw new Error(
+        'Usage: review-relay check-review <PR URL> <reviewed SHA> <APPROVE|REQUEST_CHANGES> [--thread <session reference>]',
+      );
+    }
+    const chat = thread ?? activeChat();
+    if (!parseChat(chat)) {
+      throw new Error('Run this from the linked chat or pass its reference with --thread.');
+    }
+    const result = await api('/api/review-post-check', { pr, chat, head, event });
+    if (result.alreadyPosted === true && typeof result.url === 'string' && result.url) {
+      console.log(`Already posted on GitHub at ${result.url}`);
+      return;
+    }
+    if (result.alreadyPosted !== false || result.head !== head.toLowerCase() || !result.login) {
+      throw new Error('Could not verify the account and reviewed commit.');
+    }
+    let login;
+    try {
+      login = execFileSync('gh', ['api', '--hostname', 'github.com', 'user', '--jq', '.login'], {
+        encoding: 'utf8',
+        timeout: 5000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+    } catch {
+      throw new Error('Could not verify the active gh account in this chat.');
+    }
+    if (login.toLowerCase() !== result.login) {
+      throw new Error('The active gh account differs from the linked reviewer.');
+    }
+    console.log(`Ready to post with gh as ${login} on ${result.head}`);
     return;
   }
   if (command === 'approve') {

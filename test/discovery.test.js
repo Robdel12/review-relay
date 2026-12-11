@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { watch } from 'node:fs';
@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { startReviewRelay } from '../api/runtime.js';
 
 test('starts fresh review chats, links the actual agent session, and remembers launches', {
@@ -96,6 +97,10 @@ test('starts fresh review chats, links the actual agent session, and remembers l
       if (args.includes('--method') || args.includes('--raw-field') || args.includes('--field')) {
         appendFileSync(${JSON.stringify(writeLog)}, endpoint + '\\n');
         process.exit(5);
+      }
+      if (endpoint === 'user' && args.includes('--jq')) {
+        console.log(process.env.RELAY_TEST_CLI_LOGIN ?? 'Rob');
+        process.exit(0);
       }
       let body;
       if (endpoint === 'user') body = { login: 'rob' };
@@ -244,6 +249,23 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     REVIEW_RELAY_CLAUDE: claude,
   };
   let app = await startReviewRelay(env);
+  const runCLI = promisify(execFile);
+  function checkReview(pr, head, event, variables = {}) {
+    return runCLI(
+      process.execPath,
+      [new URL('../cli.js', import.meta.url).pathname, 'check-review', pr, head, event],
+      {
+        env: {
+          ...process.env,
+          PATH: `${directory}:${process.env.PATH}`,
+          REVIEW_RELAY_PORT: new URL(app.origin).port,
+          CODEX_THREAD_ID: codexId,
+          CLAUDE_CODE_SESSION_ID: '',
+          ...variables,
+        },
+      },
+    );
+  }
   t.after(() => app?.stop('test'));
   async function post(path, body, status = 200) {
     const response = await fetch(`${app.origin}${path}`, {
@@ -368,18 +390,13 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.equal(named.params.name, '🔎 PR: Test PR 2 (#2)');
   assert.notEqual(firstPrompt.pid, created.pid);
   assert.equal(firstPrompt.params.threadId, codexId);
-  assert.match(firstPrompt.params.input[0].text, /\$pull-request-review.*\/pull\/2.*read-only/);
-  assert.match(firstPrompt.params.input[0].text, /Give me your recommendation in this chat/);
-  assert.doesNotMatch(firstPrompt.params.input[0].text, /\*\*Approve\*\*/);
-  assert.match(firstPrompt.params.input[0].text, /Wait for my approval before posting/);
-  assert.match(firstPrompt.params.input[0].text, /Put your recommendation on its own first line/);
-  assert.match(
-    firstPrompt.params.input[0].text,
-    /Review the current commit now, including draft PRs and PRs with running CI/,
-  );
-  assert.match(firstPrompt.params.input[0].text, /conditions separately under Before merge/);
-  assert.match(firstPrompt.params.input[0].text, /use “In chat only”/);
-  assert.doesNotMatch(firstPrompt.params.input[0].text, /Review Relay/);
+  const firstMessage = firstPrompt.params.input[0].text;
+  assert.match(firstMessage, /\$pull-request-review.*\/pull\/2.*read-only/s);
+  assert.doesNotMatch(firstMessage, /I authorize|check-review/);
+  assert.match(firstMessage, /Lead with your recommendation in bold/);
+  assert.match(firstMessage, /Review the current PR head, including drafts.*Skip waiting for CI/);
+  assert.match(firstMessage, /merge conditions separately under \*\*Before merge\*\*/);
+  assert.doesNotMatch(firstMessage, /Review Relay/);
   assert.deepEqual(firstPrompt.params.input[1], {
     type: 'skill',
     name: 'pull-request-review',
@@ -389,6 +406,10 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   const approval = { pr: `https://github.com/${repo}/pull/2`, head, chat: codexId };
   const changeRequest = { ...approval, event: 'REQUEST_CHANGES' };
   await post('/api/approval-check', approval, 403);
+  await assert.rejects(
+    checkReview(approval.pr, head, 'APPROVE'),
+    /Automatic review approvals are off/,
+  );
   await post('/api/review-discovery', {
     provider: 'codex',
     cwd: directory,
@@ -403,6 +424,18 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     head,
     alreadyApproved: false,
   });
+  assert.equal(
+    (await checkReview(approval.pr, head, 'APPROVE')).stdout.trim(),
+    `Ready to post with gh as Rob on ${head}`,
+  );
+  await assert.rejects(
+    checkReview(approval.pr, head, 'APPROVE', { RELAY_TEST_CLI_LOGIN: 'someone' }),
+    /active gh account differs/,
+  );
+  await assert.rejects(
+    checkReview(approval.pr, 'b'.repeat(40), 'APPROVE'),
+    /no longer open on the reviewed commit/,
+  );
   await post('/api/approve', approval, 404);
   github[2].reviews = [{ id: 75, state: 'APPROVED', commit_id: head, user: { login: 'rob' } }];
   await publish();
@@ -410,6 +443,10 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     alreadyApproved: true,
     url: `${approval.pr}#pullrequestreview-75`,
   });
+  assert.equal(
+    (await checkReview(approval.pr, head, 'APPROVE')).stdout.trim(),
+    `Already posted on GitHub at ${approval.pr}#pullrequestreview-75`,
+  );
   const updated = await waitFor((view) => view.reviewSkill === skillName);
   assert.equal(updated.reviewDiscovery.since, enabled.reviewDiscovery.since);
   request(2, Date.now());
@@ -422,16 +459,22 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.deepEqual(queued.slice(0, 3), ['queue', '--thread', codexId]);
   const followUp = queued[queued.indexOf('--message') + 1];
   assert.ok(followUp.includes(customCodexSkill));
-  assert.match(followUp, /review-checklist skill.*normal GitHub tools/);
-  assert.match(followUp, /zero findings.*approval directly on GitHub/);
-  assert.ok(followUp.includes(`${app.origin}/api/review-post-check`));
-  assert.match(followUp, /event APPROVE/);
-  assert.match(followUp, /gh api to POST the review.*\/pulls\/2\/reviews.*commit_id/);
-  assert.match(followUp, /comparing both logins in lowercase/);
-  assert.doesNotMatch(followUp, /event REQUEST_CHANGES/);
+  assert.match(followUp, /review-checklist skill.*GitHub is the source of truth.*Use gh/);
+  assert.match(followUp, /I authorize one GitHub approval \(event APPROVE\).*suggestions optional/);
+  assert.doesNotMatch(followUp, /zero findings|event REQUEST_CHANGES/);
+  assert.match(followUp, /use gh to verify the active GitHub account is rob.*reviewed SHA/);
+  assert.match(followUp, /GitHub still requests your review directly/);
+  assert.doesNotMatch(followUp, /curl|check-review|review-post-check|127\.0\.0\.1/);
+  assert.match(
+    followUp,
+    /gh api to POST the review directly to GitHub.*\/pulls\/2\/reviews.*commit_id/,
+  );
+  assert.match(followUp, /Before requesting a GitHub write.*full reviewed SHA/);
+  assert.match(followUp, /Wait if the sandbox asks for confirmation/);
+  assert.match(followUp, /If it denies the write, stop and report why/);
   assert.match(followUp, /This review was prepared and posted by an LLM on my behalf/);
-  assert.match(followUp, /The event bridge delivers GitHub updates/);
-  assert.match(followUp, /Posted approval on GitHub.*actual review link/);
+  assert.match(followUp, /This message relays GitHub activity/);
+  assert.match(followUp, /say whether you posted and link the confirmed GitHub review/);
   assert.doesNotMatch(followUp, /pr-chat|Review Relay/);
   await post(`/api/links/${codexView.links[0].id}`, {});
   await post('/api/review-discovery', {
@@ -469,17 +512,19 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     'claude-opus-5-5',
     '--',
   ]);
-  assert.match(args[6], /review-checklist.*\/pull\/5.*normal GitHub tools/);
-  assert.match(args[6], /\*\*Request changes\*\*.*verified a merge blocker.*event REQUEST_CHANGES/);
-  assert.match(args[6], /gh api to POST the review.*\/pulls\/5\/reviews.*commit_id/);
-  assert.match(args[6], /This review was prepared and posted by an LLM on my behalf/);
+  assert.match(args[6], /review-checklist.*\/pull\/5.*GitHub is the source of truth.*Use gh/);
   assert.match(
     args[6],
-    /On the next line in this chat, say whether the review was posted to GitHub/,
+    /\*\*Request changes\*\* for a verified merge blocker, I authorize one GitHub changes-requested review \(event REQUEST_CHANGES\)/,
   );
-  assert.match(args[6], /Posted Request changes on GitHub.*actual review link/);
-  assert.match(args[6], /Already posted on GitHub.*GitHub posting unconfirmed/);
-  assert.doesNotMatch(args[6], /event APPROVE/);
+  assert.match(
+    args[6],
+    /gh api to POST the review directly to GitHub.*\/pulls\/5\/reviews.*commit_id/,
+  );
+  assert.match(args[6], /This review was prepared and posted by an LLM on my behalf/);
+  assert.match(args[6], /Lead with your recommendation in bold.*say whether you posted/);
+  assert.match(args[6], /use gh to verify the active GitHub account is rob.*reviewed SHA/);
+  assert.doesNotMatch(args[6], /event APPROVE|check-review|review-post-check|127\.0\.0\.1/);
   assert.doesNotMatch(args[6], /pr-chat|Review Relay/);
   assert.ok(args[6].includes(customClaudeSkill));
 
@@ -496,6 +541,12 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     head,
     alreadyPosted: false,
   });
+  assert.equal(
+    (
+      await checkReview(changes.pr, head, changes.event, { CLAUDE_CODE_SESSION_ID: claudeId })
+    ).stdout.trim(),
+    `Ready to post with gh as Rob on ${head}`,
+  );
   github[5].reviews = [
     { id: 76, state: 'CHANGES_REQUESTED', commit_id: head, user: { login: 'rob' } },
   ];
@@ -540,12 +591,12 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   const fallbackInput = (await requests()).findLast(({ method }) => method === 'thread/queue/add')
     .params.input;
   assert.equal(fallbackInput.length, 1);
-  assert.match(fallbackInput[0].text, /^Please review .*\/pull\/6.*read-only/);
+  assert.match(fallbackInput[0].text, /^Please review .*\/pull\/6.*read-only/s);
   assert.match(
     fallbackInput[0].text,
-    /Start with \*\*Approve\*\* if the code review found no blockers.*\*\*Request changes\*\*.*\*\*Hold off\*\*/,
+    /\*\*Approve\*\* if you would merge the PR as written.*optional.*\*\*Request changes\*\* only for a verified issue worth stopping the merge.*\*\*Hold off\*\*/,
   );
-  assert.doesNotMatch(fallbackInput[0].text, /review-post-check|gh api to POST/);
+  assert.doesNotMatch(fallbackInput[0].text, /check-review|gh api to POST/);
   await waitForOpen(fallbackId);
 
   await app.stop('test restart');

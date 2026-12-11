@@ -23,8 +23,6 @@ export function createAgents({
   opener,
   origin,
 }) {
-  const reviewPostCheckURL = () => new URL('/api/review-post-check', origin()).href;
-
   async function queueCodex(link, message) {
     await run(codex, ['queue', '--thread', link.thread, '--message', message], {
       timeout: 20_000,
@@ -90,23 +88,10 @@ export function createAgents({
     return { thread: session.sessionId, attachId };
   }
 
-  async function startReview({
-    provider,
-    cwd,
-    title,
-    pullRequest,
-    skillName,
-    approveCleanReviews,
-    postChangesRequested,
-    reserve,
-  }) {
+  async function startReview({ provider, cwd, title, pullRequest, skillName, posting, reserve }) {
     const model = reviewModels[provider];
     const skill = reviewSkill(provider, skillName);
-    const prompt = firstReviewMessage(pullRequest, skill, {
-      url: reviewPostCheckURL(),
-      approveCleanReviews,
-      postChangesRequested,
-    });
+    const prompt = firstReviewMessage(pullRequest, posting);
     if (provider !== 'codex') {
       if (!(await reserve())) return null;
       return startClaudeReview({ cwd, title, prompt, skill, model });
@@ -129,6 +114,5 @@ export function createAgents({
     notify,
     startReview,
     reviewSkill,
-    reviewPostCheckURL,
   });
 }

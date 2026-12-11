@@ -32,7 +32,7 @@ Relay uses your `gh` login, checks every two minutes by default, and catches up 
 
 The agent reviews in the chat and uses Git and GitHub for any authorized actions. For your PRs, that can include pushing a fix and requesting re-review from someone whose requested changes it addressed. Use author watches with repos and reviewers you trust.
 
-In **Settings → Review chats**, you can let the agent post a 🏁 approval when there are zero findings or post **Request changes** when it verifies a merge blocker. Enable either option on its own. The agent checks the review request and commit before posting directly to GitHub. Draft PRs get the same review and feedback workflow.
+In **Settings → Review chats**, you can let the agent post a 🏁 approval with optional suggestions or request changes for a verified merge blocker. Each setting adds its permission to new review messages. The agent uses `gh` to check and post directly on GitHub, including on drafts.
 
 ## How a watch ends
 

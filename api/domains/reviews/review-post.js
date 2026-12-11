@@ -10,7 +10,7 @@ export function createReviewPostCheck({ store, github }) {
     function authorize() {
       return store.transaction(async (rows) => {
         if (event === 'APPROVE' && !(await rows.approveCleanReviews())) {
-          throw new InputError('Automatic clean-review approvals are off.', 403);
+          throw new InputError('Automatic review approvals are off.', 403);
         }
         if (event === 'REQUEST_CHANGES' && !(await rows.postChangesRequested())) {
           throw new InputError('Automatic change requests are off.', 403);

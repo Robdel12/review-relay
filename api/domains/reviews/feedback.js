@@ -1,56 +1,45 @@
 export const prURL = (link) => `https://github.com/${link.repo}/pull/${link.number}`;
 
-const eventBridge = 'The event bridge delivers GitHub updates.';
+const eventBridge =
+  'This message relays GitHub activity. GitHub is the source of truth. Use gh for all GitHub reads and writes.';
 
-function reviewInstructions(link, skill, posting) {
-  const { approveCleanReviews, postChangesRequested, url } = posting ?? {};
+function reviewInstructions(link, posting) {
+  const { approveCleanReviews, postChangesRequested } = posting ?? {};
   const instructions = [
-    'Review the current commit now, including draft PRs and PRs with running CI. Skip waiting for CI or polling it. Use focused checks if they help decide a specific code question. Give your recommendation on the code. Mention relevant CI, draft, or rollout conditions separately under Before merge.',
-    'Use **Hold off** only when you can name missing evidence about the change itself that prevents a sound recommendation.',
+    'Review the current PR head, including drafts. Skip waiting for CI or polling it. Mention any merge conditions separately under **Before merge**.',
+    '**Approve** if you would merge the PR as written. Include useful suggestions as optional. **Request changes** only for a verified issue worth stopping the merge. **Hold off** only if a missing fact about the change prevents a recommendation.',
   ];
+
+  if (approveCleanReviews) {
+    instructions.push(
+      'If you recommend **Approve**, I authorize one GitHub approval (event APPROVE). Start the review body with 🏁 and mark any suggestions optional.',
+    );
+  }
+  if (postChangesRequested) {
+    instructions.push(
+      'If you recommend **Request changes** for a verified merge blocker, I authorize one GitHub changes-requested review (event REQUEST_CHANGES). Explain what breaks and why it needs a fix before merge.',
+    );
+  }
+
   if (approveCleanReviews || postChangesRequested) {
     instructions.push(
-      'Review the PR in this chat with your normal GitHub tools. Give me your recommendation here.',
-    );
-    if (approveCleanReviews) {
-      instructions.push(
-        'If you completed the review with zero findings and recommend **Approve**, I authorize one 🏁 approval directly on GitHub (event APPROVE). Use 🏁 as the review body before adding the disclosure.',
-      );
-    }
-    if (postChangesRequested) {
-      instructions.push(
-        'If you recommend **Request changes** and have verified a merge blocker on the reviewed commit, I authorize one changes-requested review directly on GitHub (event REQUEST_CHANGES). Include only verified blockers in the review body. Explain what breaks and link to the relevant code when possible.',
-      );
-    }
-    instructions.push(
-      'If the evidence is inconclusive, leave your recommendation in chat.',
-      skill && 'Follow the review skill’s pre-post checks.',
-      `Immediately before posting, check permission locally. Use curl to POST JSON with event (the authorized event above), pr (${prURL(link)}), head (the full reviewed SHA), and chat (CODEX_THREAD_ID or claude: followed by CLAUDE_CODE_SESSION_ID) to ${url}. Set Content-Type to application/json and Origin to ${new URL(url).origin}.`,
-      'If the check fails or returns alreadyPosted, stop before posting and report the outcome in chat.',
-      `Otherwise use gh api to POST the review to repos/${link.repo}/pulls/${link.number}/reviews on github.com. Use the same event and full reviewed SHA as commit_id. Verify your active GitHub account by comparing both logins in lowercase. Use a structured JSON payload and append a blank line followed by "This review was prepared and posted by an LLM on my behalf." to the body. Confirm the review state, commit, body, and account on GitHub. If the result is unclear, check GitHub before retrying. Wait for my approval before any other GitHub write.`,
+      'Before requesting a GitHub write, state your recommendation, the full reviewed SHA, and why in a short chat update. Wait if the sandbox asks for confirmation. If it denies the write, stop and report why.',
+      `Before posting, use gh to verify the active GitHub account is ${link.login} (case-insensitive) on github.com and the PR is open at the reviewed SHA.`,
+      'Check your latest approval or changes request on that SHA. If it matches your recommendation, link it and stop. Leave an existing approval in place if you would now request changes. Otherwise continue only if GitHub still requests your review directly and you have no pending draft review.',
+      `Use gh api to POST the review directly to GitHub at repos/${link.repo}/pulls/${link.number}/reviews with --hostname github.com. Send JSON with event, commit_id (the reviewed SHA), and body. Append a blank line and "This review was prepared and posted by an LLM on my behalf." Verify the posted state, commit, body, and account on GitHub. Check GitHub before retrying an uncertain result. Ask me before any other GitHub write.`,
     );
   } else {
-    instructions.push(
-      'Keep the review read-only. Give me your recommendation in this chat.',
-      'Wait for my approval before posting or making changes on GitHub.',
-    );
+    instructions.push('Keep the review read-only. Ask me before making any GitHub write.');
   }
-  if (!skill) {
-    instructions.push(
-      'Start with **Approve** if the code review found no blockers and you have enough evidence to make the call, **Request changes** for a verified code blocker, or **Hold off** if a specific code question still needs evidence.',
-    );
-  }
+
   instructions.push(
-    'Put your recommendation on its own first line. On the next line in this chat, say whether the review was posted to GitHub.',
-    'Use “Posted Request changes on GitHub” or “Posted approval on GitHub” with the actual review link after confirming the post. If the review already exists, use “Already posted on GitHub” and link it. If the review stayed in chat, use “In chat only” and give the reason. If you tried to post but the result is uncertain, use “GitHub posting unconfirmed” and say why.',
-    'Then explain your recommendation and what you checked. Mention review assignment only if it affected the outcome.',
+    'Lead with your recommendation in bold. On the next line, say whether you posted and link the confirmed GitHub review. If it stayed in chat or posting is unconfirmed, say why. Briefly explain what you checked.',
   );
-  return instructions.filter(Boolean).join(' ');
+  return instructions.join('\n');
 }
 
-export function firstReviewMessage(link, skill, posting) {
-  const url = prURL(link);
-  return `Please review ${url}. ${eventBridge} ${reviewInstructions(link, skill, posting)}`;
+export function firstReviewMessage(link, posting) {
+  return `Please review ${prURL(link)}. ${eventBridge}\n${reviewInstructions(link, posting)}`;
 }
 
 export function skillInstruction(skill) {
@@ -67,7 +56,7 @@ export function chatMessage(link, events, skill, posting) {
     const reason = updated
       ? `New commits landed on ${url} since my review, and my review is still requested. GitHub reported ${updated.head.slice(0, 12)}.`
       : `GitHub requested my review on ${url}.`;
-    return `${reason} ${skillInstruction(skill)}Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${eventBridge} ${reviewInstructions(link, skill, posting)}`;
+    return `${reason} ${skillInstruction(skill)}Check the latest PR head and revisit the findings from this chat. Compare against the last reviewed commit if we have one. ${eventBridge}\n${reviewInstructions(link, posting)}`;
   }
   const anchors = { comment: 'discussion_r', 'conversation-review': 'issuecomment-' };
   const references = [

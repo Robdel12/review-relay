@@ -40,8 +40,7 @@ export function createReviewsService({
       },
       reviewDiscovery: await discovery.view(rows),
       reviewSkill: await rows.reviewSkill(),
-      approveCleanReviews: await rows.approveCleanReviews(),
-      postChangesRequested: await rows.postChangesRequested(),
+      ...(await rows.reviewPosting()),
       relay: { ...relay.view(), url: (await rows.setting('relay-url')) ?? null },
     }));
   const changed = () => void dashboard.publish(view);
@@ -66,7 +65,6 @@ export function createReviewsService({
     store,
     batchMs: config.batchMs,
     reviewSkill: agents.reviewSkill,
-    reviewPostCheckURL: agents.reviewPostCheckURL,
     changed,
     scheduleDelivery,
     notify: wake.notify,

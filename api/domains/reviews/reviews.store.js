@@ -22,14 +22,22 @@ function queries(db) {
 
   const set = (key, value) => settings().insert({ key, value }).onConflict('key').merge();
 
+  const approveCleanReviews = async () => (await setting(approvalKey)) === '1';
+  const postChangesRequested = async () => (await setting(changesRequestedKey)) === '1';
+  const reviewPosting = async () => ({
+    approveCleanReviews: await approveCleanReviews(),
+    postChangesRequested: await postChangesRequested(),
+  });
+
   return {
     setting,
     set,
     deliveryMode: async () => (await setting(deliveryModeKey)) ?? 'polling',
     setDeliveryMode: (mode) => set(deliveryModeKey, mode),
-    approveCleanReviews: async () => (await setting(approvalKey)) === '1',
+    reviewPosting,
+    approveCleanReviews,
     setApproveCleanReviews: (enabled) => set(approvalKey, enabled ? '1' : '0'),
-    postChangesRequested: async () => (await setting(changesRequestedKey)) === '1',
+    postChangesRequested,
     setPostChangesRequested: (enabled) => set(changesRequestedKey, enabled ? '1' : '0'),
     reviewSkill: async () => (await setting(reviewSkillKey)) ?? defaultReviewSkill,
     setReviewSkill: (name) => set(reviewSkillKey, name),

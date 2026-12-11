@@ -273,7 +273,20 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     );
     assert.match(batch, /linked #5/);
     assert.match(batch, /linked #7/);
-    const initial = await waitFor((view) => view.links.length >= 6 && view.delivery.lastPoll);
+    const subagentPR = runCLI(
+      ['hook'],
+      JSON.stringify({
+        session_id: authorChat,
+        agent_id: randomUUID(),
+        hook_event_name: 'PostToolUse',
+        cwd: temp,
+        tool_name: 'Bash',
+        tool_input: { command: 'gh pr create' },
+        tool_response: { stdout: `https://github.com/${repo}/pull/9` },
+      }),
+    );
+    assert.match(subagentPR, /linked #9/);
+    const initial = await waitFor((view) => view.links.length >= 7 && view.delivery.lastPoll);
     const stackLinks = initial.links
       .filter((link) => [5, 7, 9].includes(link.number))
       .sort((a, b) => a.number - b.number);
@@ -282,6 +295,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       [
         [5, authorChat, await realpath(stacked)],
         [7, authorChat, null],
+        [9, authorChat, await realpath(temp)],
       ],
     );
     assert.match(
@@ -461,12 +475,12 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     const reviewerMessages = rows.filter((row) => row.chat === reviewerChat);
     assert.equal(reviewerMessages.length, 2);
     assert.match(reviewerMessages[0].message, /Keep the review read-only/);
-    assert.match(reviewerMessages[0].message, /Give me your recommendation in this chat/);
+    assert.match(reviewerMessages[0].message, /Lead with your recommendation in bold/);
     assert.match(
       reviewerMessages[0].message,
-      /Start with \*\*Approve\*\*.*\*\*Request changes\*\*.*\*\*Hold off\*\*/,
+      /\*\*Approve\*\*.*\*\*Request changes\*\*.*\*\*Hold off\*\*/,
     );
-    assert.match(reviewerMessages[0].message, /Wait for my approval before posting/);
+    assert.match(reviewerMessages[0].message, /Ask me before making any GitHub write/);
     assert.doesNotMatch(reviewerMessages[0].message, /Review Relay/);
     assert.match(reviewerMessages[1].message, /New commits landed.*my review is still requested/);
     assert.match(reviewerMessages[1].message, /Skip waiting for CI or polling it/);
@@ -515,7 +529,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     const reviewContext = JSON.parse(
       hook(claudeReviewer, 'UserPromptSubmit', { prompt: 'Continue' }),
     ).hookSpecificOutput;
-    assert.match(reviewContext.additionalContext, /\/pull\/4.*Keep the review read-only/);
+    assert.match(reviewContext.additionalContext, /\/pull\/4.*Keep the review read-only/s);
     const delivered = await waitFor(
       (view) => view.events.filter((event) => event.status === 'delivered').length === 2,
     );
