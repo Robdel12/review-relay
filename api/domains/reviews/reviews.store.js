@@ -13,10 +13,19 @@ function queries(db) {
   const reviewStarts = () => db('review_starts');
   const deliveries = () => db('events');
   const activeWatches = () => watches().where({ status: 'open' });
-  const codexPending = () =>
+  const pendingDeliveries = () => deliveries().where({ 'events.status': 'pending' });
+  // Claude chats pick up feedback themselves, before or after Relay hands it over.
+  const claudeFeedback = (thread) =>
     deliveries()
       .join('links', 'links.id', 'events.link')
-      .where({ 'events.status': 'pending', 'links.provider': 'codex' });
+      .where({ 'links.provider': 'claude', 'links.thread': thread })
+      .whereIn('events.status', ['pending', 'queued'])
+      .where((query) => {
+        query.where('links.status', 'open').orWhere({
+          'links.status': 'merged',
+          'events.kind': 'archive-ready',
+        });
+      });
 
   const setting = async (key) => (await settings().where({ key }).first('value'))?.value;
 
@@ -105,7 +114,6 @@ function queries(db) {
       const inserted = await deliveries().insert(event).onConflict('id').ignore().returning('id');
       return inserted.length > 0;
     },
-    pendingDelivery: (link) => deliveries().where({ link, status: 'pending' }).first('id'),
     postponeNewDeliveries: (ready, link) =>
       deliveries().where({ link, status: 'pending', attempts: 0 }).update({ ready }),
     delivery: (id) => deliveries().where({ id }).first(),
@@ -114,28 +122,14 @@ function queries(db) {
     cancelableDeliveries: (link) =>
       deliveries().where({ link }).whereIn('status', ['pending', 'failed']),
     claudeDeliveries: (thread) =>
-      deliveries()
-        .join('links', 'links.id', 'events.link')
-        .where({
-          'links.provider': 'claude',
-          'links.thread': thread,
-          'events.status': 'pending',
-        })
-        .where((query) => {
-          query.where('links.status', 'open').orWhere({
-            'links.status': 'merged',
-            'events.kind': 'archive-ready',
-          });
-        })
-        .select('events.*')
-        .orderBy('events.received')
-        .limit(25),
-    async nextCodexDeadline() {
-      const { ready } = await codexPending().min('events.ready as ready').first();
+      claudeFeedback(thread).select('events.*').orderBy('events.received').limit(25),
+    hasClaudeDelivery: async (thread) => Boolean(await claudeFeedback(thread).first('events.id')),
+    async nextDeliveryDeadline() {
+      const { ready } = await pendingDeliveries().min('events.ready as ready').first();
       return ready;
     },
-    async nextCodexLink(now) {
-      const event = await codexPending()
+    async nextDeliveryLink(now) {
+      const event = await pendingDeliveries()
         .where('events.ready', '<=', now)
         .orderBy('events.ready')
         .first('events.link');

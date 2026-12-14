@@ -13,9 +13,13 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
 const skill = new URL('./skills/review-relay/SKILL.md', import.meta.url);
+const listenArgs = 'hook claude-listen';
+// Claude Code stops a hook at its timeout. Stop hooks start a fresh listener after every turn.
+const listenSeconds = 7 * 24 * 60 * 60;
 const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 
 function readSettings(path) {
@@ -51,12 +55,37 @@ function plan(agent, port) {
   const prefix = 'REVIEW_RELAY_INIT=1 ';
   const oldPrefix = 'PR_CHAT_INIT=1 ';
   const portAssignment = port ? `REVIEW_RELAY_PORT=${shellQuote(port)} ` : '';
-  const command = `${prefix}${portAssignment}${shellQuote(process.execPath)} ${shellQuote(cli)} ${hookArgs}`;
+  const command = (args) =>
+    `${prefix}${portAssignment}${shellQuote(process.execPath)} ${shellQuote(cli)} ${args}`;
+  const hook = (args, options) => ({
+    args,
+    handler: { type: 'command', command: command(args), ...options },
+  });
+  const relayHook = (handler, args) => {
+    const previous = handler?.command;
+    return (
+      handler?.type === 'command' &&
+      typeof previous === 'string' &&
+      (((previous.startsWith(prefix) || previous.startsWith(oldPrefix)) &&
+        previous.endsWith(` ${args}`)) ||
+        (codex && /(?:^|\/)pr-chat['"]? hook$/.test(previous)))
+    );
+  };
   const events = [
-    { name: 'UserPromptSubmit', async: codex },
-    { name: 'PostToolUse', matcher: '^Bash$', async: true },
-    ...(!codex ? [{ name: 'SessionStart', matcher: 'startup|resume', async: false }] : []),
+    {
+      name: 'UserPromptSubmit',
+      ...hook(hookArgs, { timeout: 25, ...(codex ? { async: true } : {}) }),
+    },
+    { name: 'PostToolUse', matcher: '^Bash$', ...hook(hookArgs, { timeout: 25, async: true }) },
   ];
+  if (!codex) {
+    const listener = hook(listenArgs, { timeout: listenSeconds, asyncRewake: true });
+    // Older installs picked up feedback in a SessionStart hook, so that hook becomes the listener.
+    events.push(
+      { name: 'SessionStart', replaces: hookArgs, ...listener },
+      { name: 'Stop', ...listener },
+    );
+  }
   let changed = false;
   data.hooks ??= {};
   for (const event of events) {
@@ -67,36 +96,21 @@ function plan(agent, port) {
         `Could not merge ${event.name} in ${file}. Check the hook settings and rerun init.`,
       );
     }
-    const existing = groups
-      .flatMap((group) => group.hooks)
-      .find((hook) => {
-        const previous = hook?.command;
-        return (
-          hook?.type === 'command' &&
-          typeof previous === 'string' &&
-          (((previous.startsWith(prefix) || previous.startsWith(oldPrefix)) &&
-            previous.endsWith(` ${hookArgs}`)) ||
-            (codex && /(?:^|\/)pr-chat['"]? hook$/.test(previous)))
-        );
-      });
+    const hooks = groups.flatMap((group) => group.hooks);
+    const existing =
+      hooks.find((handler) => relayHook(handler, event.args)) ??
+      (event.replaces ? hooks.find((handler) => relayHook(handler, event.replaces)) : undefined);
     if (existing) {
-      if (
-        (existing.command.startsWith(prefix) ||
-          (!codex && existing.command.startsWith(oldPrefix))) &&
-        existing.command !== command
-      ) {
-        existing.command = command;
+      // Leave hooks from older Codex installs for the user to trust or replace.
+      if (codex && !existing.command.startsWith(prefix)) continue;
+      if (!isDeepStrictEqual(existing, event.handler)) {
+        for (const key of Object.keys(existing)) delete existing[key];
+        Object.assign(existing, event.handler);
         changed = true;
       }
       continue;
     }
-    const handler = {
-      type: 'command',
-      command,
-      timeout: 25,
-      ...(event.async ? { async: true } : {}),
-    };
-    groups.push({ ...(event.matcher ? { matcher: event.matcher } : {}), hooks: [handler] });
+    groups.push({ ...(event.matcher ? { matcher: event.matcher } : {}), hooks: [event.handler] });
     changed = true;
   }
   return { file, data, changed, skillFile: join(directory, 'skills', 'review-relay', 'SKILL.md') };

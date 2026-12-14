@@ -39,6 +39,23 @@ test('polls new author and reviewer links, remembers deliveries, and archives me
         ...input,
       }),
     );
+  // Runs the listener hook the way Claude Code does and reports how it ended.
+  const listen = (session) => {
+    const child = spawn(process.execPath, [cli.pathname, 'hook', 'claude-listen'], {
+      env: { ...process.env, REVIEW_RELAY_PORT: new URL(origin).port },
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    child.stdin.end(
+      JSON.stringify({ session_id: session, hook_event_name: 'Stop', stop_hook_active: false }),
+    );
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      stderr += chunk;
+    });
+    return once(child, 'exit').then(([code]) => ({ code, stderr }));
+  };
+  const listening = (session) => (view) =>
+    view.links.some((link) => link.thread === session && link.listening);
   const legacy = join(temp, 'legacy.json');
   const authorURL = `https://github.com/${repo}/pull/1`;
   await writeFile(
@@ -353,8 +370,9 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
         hasEvent(view, 1, 'changes', 'queued') &&
         hasEvent(view, 1, 'review', 'queued') &&
         hasEvent(view, 2, 'requested', 'queued') &&
-        hasEvent(view, 3, 'changes', 'pending') &&
-        hasEvent(view, 4, 'requested', 'pending'),
+        // No listener is connected, so Claude chats get their feedback when they next ask.
+        hasEvent(view, 3, 'changes', 'queued') &&
+        hasEvent(view, 4, 'requested', 'queued'),
     );
     const conversation = (id, body, fields) => ({
       id,
@@ -516,15 +534,18 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     assert.deepEqual(codexMessages.slice(rows.length), [reviewerMessages[0]]);
 
     assert.equal(hook(randomUUID(), 'SessionStart'), '');
-    const authorContext = JSON.parse(hook(claudeAuthor, 'SessionStart')).hookSpecificOutput;
-    assert.equal(authorContext.hookEventName, 'SessionStart');
-    assert.match(authorContext.additionalContext, /\/pull\/3#pullrequestreview-30/);
-    assert.doesNotMatch(authorContext.additionalContext, /\/pull\/4/);
+    assert.equal(hook(claudeAuthor, 'SessionStart'), '');
+    // A session that starts with feedback waiting gets woken with it right away.
+    const authorWake = await listen(claudeAuthor);
+    assert.equal(authorWake.code, 2);
+    assert.match(authorWake.stderr, /^Review Relay delivered new GitHub activity/);
+    assert.match(authorWake.stderr, /\/pull\/3#pullrequestreview-30/);
+    assert.doesNotMatch(authorWake.stderr, /\/pull\/4/);
     assert.match(
-      authorContext.additionalContext,
+      authorWake.stderr,
       /you may use git to commit.*push them to the existing PR branch/,
     );
-    assert.match(authorContext.additionalContext, /Use gh to request re-review on GitHub/);
+    assert.match(authorWake.stderr, /Use gh to request re-review on GitHub/);
     assert.equal(hook(claudeAuthor, 'UserPromptSubmit', { prompt: 'Continue' }), '');
     const reviewContext = JSON.parse(
       hook(claudeReviewer, 'UserPromptSubmit', { prompt: 'Continue' }),
@@ -538,16 +559,22 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     );
     assert.equal(claudeDelivery.canRetry, true);
     assert.ok(claudeDelivery.sentAt >= claudeDelivery.received);
+    // A newer listener for the same session replaces the older one.
+    const replaced = listen(claudeReviewer);
+    await waitFor(listening(claudeReviewer));
+    const waiting = listen(claudeReviewer);
+    assert.deepEqual(await replaced, { code: 0, stderr: '' });
+    await waitFor(listening(claudeReviewer));
+    // Requeued feedback wakes the idle session that is waiting for it.
     assert.equal((await retry(claudeDelivery)).status, 200);
-    await waitFor((view) =>
-      view.events.some(
-        (event) => event.id === claudeDelivery.id && event.status === 'pending' && !event.canRetry,
+    const reviewerWake = await waiting;
+    assert.equal(reviewerWake.code, 2);
+    assert.ok(
+      reviewerWake.stderr.endsWith(
+        reviewContext.additionalContext.split('\n\n').slice(1).join('\n\n'),
       ),
     );
-    const requeuedContext = JSON.parse(
-      hook(claudeReviewer, 'UserPromptSubmit', { prompt: 'Continue' }),
-    ).hookSpecificOutput;
-    assert.deepEqual(requeuedContext, reviewContext);
+    await waitFor((view) => !listening(claudeReviewer)(view));
     await waitFor((view) =>
       view.events.some(
         (event) =>
@@ -614,7 +641,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     await start();
     const merged = await waitFor(
       (view) =>
-        hasEvent(view, 4, 'archive-ready', 'pending') &&
+        hasEvent(view, 4, 'archive-ready', 'queued') &&
         hasEvent(view, 10, 'archive-ready', 'queued') &&
         hasEvent(view, 12, 'merged', 'archived'),
     );
@@ -634,9 +661,10 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     assert.equal(archivePrompts.length, 1);
     assert.equal(archivePrompts[0].chat, singleReviewer);
     assert.match(archivePrompts[0].message, /okay to archive.*Leave the chat open for me/);
-    const archiveContext = JSON.parse(hook(claudeReviewer, 'SessionStart')).hookSpecificOutput;
-    assert.match(archiveContext.additionalContext, /GitHub merged .*\/pull\/4.*okay to archive/);
-    assert.equal(hook(claudeReviewer, 'SessionStart'), '');
+    const archiveWake = await listen(claudeReviewer);
+    assert.equal(archiveWake.code, 2);
+    assert.match(archiveWake.stderr, /GitHub merged .*\/pull\/4.*okay to archive/);
+    assert.equal(hook(claudeReviewer, 'UserPromptSubmit', { prompt: 'Continue' }), '');
   } finally {
     if (app) await stop();
   }

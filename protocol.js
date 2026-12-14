@@ -25,6 +25,13 @@ export function chatReference({ provider, thread }) {
   return provider === 'claude' ? `claude:${thread}` : `codex://threads/${thread}`;
 }
 
+// Where a person opens the chat. Claude Desktop names a Claude Code session `local_<session id>`.
+export function chatURL({ provider, thread }) {
+  return provider === 'claude'
+    ? `claude://claude.ai/epitaxy/local_${thread}`
+    : `codex://threads/${thread}`;
+}
+
 export function parsePR(value) {
   const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(value);
   if (!match || !Number.isSafeInteger(Number(match[2]))) return null;

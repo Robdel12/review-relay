@@ -1,3 +1,4 @@
+import { chatURL } from '../../../protocol.js';
 import { createDiscovery } from './discovery.js';
 import { createInbox } from './inbox.js';
 import { InputError } from './input-error.js';
@@ -12,6 +13,7 @@ export function createReviewsService({
   agents,
   dashboard,
   relay,
+  claudeListeners,
   wake,
   polling,
   discoveryStatus,
@@ -24,9 +26,12 @@ export function createReviewsService({
       links: (await rows.dashboardWatches()).map((link) => ({
         ...link,
         subscribed: link.status === 'open' && relay.subscribed(link.id),
+        chatURL: chatURL(link),
+        listening: link.provider === 'claude' && claudeListeners.listening(link.thread),
       })),
       events: (await rows.dashboardDeliveries()).map(({ watchStatus, ...event }) => ({
         ...event,
+        chatURL: chatURL(event),
         canRetry:
           (watchStatus === 'open' ||
             (watchStatus === 'merged' && event.kind === 'archive-ready')) &&
@@ -46,7 +51,7 @@ export function createReviewsService({
   const changed = () => void dashboard.publish(view);
 
   function scheduleDelivery() {
-    return store.transaction(async (rows) => wake.deliverAt(await rows.nextCodexDeadline()));
+    return store.transaction(async (rows) => wake.deliverAt(await rows.nextDeliveryDeadline()));
   }
   function schedulePoll(delay) {
     return store.transaction(async (rows) => {
@@ -67,7 +72,6 @@ export function createReviewsService({
     reviewSkill: agents.reviewSkill,
     changed,
     scheduleDelivery,
-    notify: wake.notify,
   });
   const watches = createWatches({ store, github, watchChanged });
 
@@ -183,6 +187,16 @@ export function createReviewsService({
     checkReviewPost: createReviewPostCheck({ store, github }),
     retryDelivery: inbox.retryDelivery,
     takeClaudeFeedback: inbox.takeClaudeFeedback,
+    // A session that starts while feedback waits for it, such as one Relay just opened in
+    // Claude Desktop, hears about that feedback as soon as it connects.
+    async listenClaude(session, signal) {
+      const thread = session.toLowerCase();
+      const stream = claudeListeners.listen(thread, signal);
+      if (await store.transaction((rows) => rows.hasClaudeDelivery(thread))) {
+        claudeListeners.signal(thread);
+      }
+      return stream;
+    },
     view,
     subscribe: () => dashboard.subscribe(view),
     setPolling,

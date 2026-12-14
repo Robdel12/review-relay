@@ -28,7 +28,7 @@ The hooks can link a PR you open with `gh pr create` or a review you start with 
 - **Your PRs.** Changes requested, comment-only reviews with a note, and inline feedback. A repo owner, member, or collaborator can also start a PR conversation comment with **Revise** or **Request changes** to kick off a follow-up. Approvals stay quiet.
 - **PRs you review.** Direct review and re-review requests. Polling also catches new commits after you submit a review if GitHub still lists you as a requested reviewer.
 
-Relay uses your `gh` login, checks every two minutes by default, and catches up on open PRs when your Mac is back online. Codex gets a queued message. Claude Code picks it up when you resume or send your next prompt. You can change the interval in the toolbar and use **Retry** or **Requeue** in the delivery log. [Optional GitHub webhooks](docs/push.md)
+Relay uses your `gh` login, checks every two minutes by default, and catches up on open PRs when your Mac is back online. Codex gets a queued message. In Claude Code, a listener hook keeps each open chat connected to Relay and wakes it when feedback arrives, even if it’s idle. If the chat isn’t running, Relay reopens it in the Claude desktop app so it can pick the feedback up. Notifications open the linked chat. Run `review-relay init claude` again after updating to install the listener. You can change the interval in the toolbar and use **Retry** or **Requeue** in the delivery log. [Optional GitHub webhooks](docs/push.md)
 
 The agent reviews in the chat and uses Git and GitHub for any authorized actions. For your PRs, that can include pushing a fix and requesting re-review from someone whose requested changes it addressed. Use author watches with repos and reviewers you trust.
 

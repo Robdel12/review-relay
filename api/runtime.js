@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { startCricketApp } from '@robdel12/cricket';
 import { relayEnv } from '../env.js';
 import { createAgents } from './adapters/agents.js';
+import { createClaudeListeners } from './adapters/claude-listeners.js';
 import { createGitHub } from './adapters/github.js';
 import { createRelay } from './adapters/relay.js';
 import { reviewDatabase, stateDirectory } from './database.js';
@@ -38,10 +39,12 @@ export async function startReviewRelay(env = process.env) {
       await importLegacyWatches(store, legacy);
 
       let worker;
+      const claudeListeners = createClaudeListeners();
       const dependencies = {
         config,
         store,
         relay: createRelay(store),
+        claudeListeners,
         dashboard: createDashboard((error) =>
           logger.warn('dashboard.update.failed', { error: error.name }),
         ),
@@ -54,6 +57,7 @@ export async function startReviewRelay(env = process.env) {
           codexDefaultSkill: relayEnv(env, 'CODEX_REVIEW_SKILL'),
           claude: relayEnv(env, 'CLAUDE') || join(home, '.local/bin/claude'),
           claudeHome: env.CLAUDE_CONFIG_DIR || join(home, '.claude'),
+          claudeListeners,
           notifier: relayEnv(env, 'NOTIFIER') || '/opt/homebrew/bin/terminal-notifier',
           opener: relayEnv(env, 'OPEN') || '/usr/bin/open',
           origin: () => origin,
@@ -74,9 +78,10 @@ export async function startReviewRelay(env = process.env) {
       );
       return { dependencies: { ...dependencies, worker }, cleanup: worker.cleanup };
     },
-    onShutdown({ dependencies: { relay } }) {
+    onShutdown({ dependencies: { relay, claudeListeners } }) {
       workerLifetime.abort();
       relay.close();
+      claudeListeners.close();
     },
   });
   const server = await startCricketApp(app, {
@@ -86,6 +91,8 @@ export async function startReviewRelay(env = process.env) {
   origin = server.origin;
 
   const { reviews } = server.services;
+  // The dashboard shows which Claude chats can hear Relay.
+  server.dependencies.claudeListeners.onChange(reviews.changed);
   try {
     await reviews.connectRelay();
     await Promise.all([

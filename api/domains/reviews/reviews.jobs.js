@@ -69,11 +69,12 @@ export const dispatchFeedback = defineJob({
           continue;
         }
         let outcome;
+        let reason;
         try {
-          await reviews.agents.queueCodex(watch, message);
+          reason = await reviews.agents.deliver(watch, message);
           outcome = { type: 'accepted', at: Date.now() };
         } catch (error) {
-          logger.warn('codex.queue.failed', {
+          logger.warn(`${watch.provider}.delivery.failed`, {
             number: watch.number,
             code: error.code ?? error.name,
           });
@@ -81,7 +82,6 @@ export const dispatchFeedback = defineJob({
         }
         await reviews.recordAttempt(watch.id, events, outcome);
         if (outcome.type === 'accepted') {
-          let reason = watch.role === 'reviewer' ? 'codex-requested' : 'codex-feedback';
           if (events[0].kind === 'archive-ready') reason = 'archive-ready';
           await jobs.enqueue(notifyAgent, { id: watch.id, reason });
         }
@@ -95,12 +95,22 @@ export const dispatchFeedback = defineJob({
 
 const notifications = Object.freeze({
   'archive-ready': 'The PR merged. Check the review chat when you’re ready to archive it.',
-  'claude-feedback': 'New GitHub feedback. Resume the linked Claude Code session.',
-  'claude-requeued': 'GitHub feedback was requeued. Resume the linked Claude Code session.',
+  'claude-sent': 'Sent to the linked Claude chat.',
+  'claude-opened': 'Opened the linked Claude chat to pick it up.',
+  'claude-waiting':
+    'Feedback is waiting. Send any message in the linked Claude chat to pick it up.',
   'review-started': 'GitHub requested your review. Open Review Relay to attach to Claude Code.',
   'codex-requested': 'Your review was requested. Open the linked chat.',
   'codex-feedback': 'New feedback was queued. Open the linked chat.',
 });
+
+function codexNotice(reason, opened) {
+  if (reason === 'archive-ready') return notifications[reason];
+  if (opened) return 'Queued in Codex. Follow along in the linked chat.';
+  return reason === 'review-started'
+    ? 'Open the chat in Codex to start the queued review.'
+    : notifications[reason];
+}
 
 export const notifyAgent = defineJob({
   name: 'reviews.notify',
@@ -109,21 +119,18 @@ export const notifyAgent = defineJob({
   state: state.derived({ from: ['links'] }),
   async run({ services: { reviews }, input, logger }) {
     const link = await reviews.watchForNotice(input.id);
-    const archiveNote = input.reason === 'archive-ready';
-    if (link?.status !== (archiveNote ? 'merged' : 'open')) return;
-
-    let message =
-      input.reason === 'review-started' && link.provider === 'codex'
-        ? 'Open the chat in Codex to start the queued review.'
-        : notifications[input.reason];
-    if (link.provider === 'codex') {
-      try {
-        await reviews.agents.openCodex(link);
-        if (!archiveNote) message = 'Queued in Codex. Follow along in the linked chat.';
-      } catch {
-        logger.warn('codex.open.failed', { number: link.number });
-      }
+    if (link?.status !== (input.reason === 'archive-ready' ? 'merged' : 'open')) return;
+    if (link.provider !== 'codex') {
+      await reviews.agents.notify(link, notifications[input.reason]);
+      return;
     }
-    await reviews.agents.notify(link, message);
+    const opened = await reviews.agents.openCodex(link).then(
+      () => true,
+      (error) => {
+        logger.warn('codex.open.failed', { number: link.number, code: error.code ?? error.name });
+        return false;
+      },
+    );
+    await reviews.agents.notify(link, codexNotice(input.reason, opened));
   },
 });

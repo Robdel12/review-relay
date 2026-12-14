@@ -100,6 +100,19 @@ export const claude = mutation(
   (reviews, body) => reviews.takeClaudeFeedback(body),
 );
 
+export const claudeListen = defineEndpoint({
+  method: 'GET',
+  path: '/api/claude/listen',
+  summary: 'Wait for feedback for a Claude Code session',
+  query: z.object({ session: z.string().regex(uuid) }),
+  fetchResponses: { 200: { contentTypes: ['text/event-stream'] } },
+  async fetch(request, { input, services }) {
+    return new Response(await services.reviews.listenClaude(input.query.session, request.signal), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  },
+});
+
 export const polling = mutation(
   '/api/polling',
   'Change the polling interval',

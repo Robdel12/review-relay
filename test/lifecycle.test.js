@@ -31,6 +31,15 @@ test('accepted follow-ups can be requeued and history entries stay archived', as
     sentAt: 1001,
   });
 
+  // A Claude chat picks up feedback Relay handed to it.
+  assert.deepEqual(
+    await deliveryTransition(entry('queued', { attempts: 1, sent_at: 1000 }), {
+      type: 'delivered',
+      at: 1500,
+    }),
+    { status: 'delivered', ready: 0, attempts: 1, sentAt: 1500 },
+  );
+
   const retry = { type: 'retry', at: 2000 };
   const archived = await deliveryTransition(entry('pending'), { type: 'archived' });
   assert.equal(archived.status, 'archived');

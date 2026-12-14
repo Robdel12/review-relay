@@ -2,8 +2,9 @@ import { execFile } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
-import { chatReference, defaultReviewSkill, skillName, uuid } from '../../protocol.js';
+import { chatURL, defaultReviewSkill, skillName, uuid } from '../../protocol.js';
 import { firstReviewMessage, skillInstruction } from '../domains/reviews/feedback.js';
+import { resumeInDesktop } from './claude-desktop.js';
 import { prepareCodexReview } from './codex-session.js';
 
 const run = promisify(execFile);
@@ -19,6 +20,7 @@ export function createAgents({
   codexDefaultSkill,
   claude,
   claudeHome,
+  claudeListeners,
   notifier,
   opener,
   origin,
@@ -31,8 +33,26 @@ export function createAgents({
   }
 
   async function openCodex(link) {
-    await run(opener, ['-g', chatReference(link)], { timeout: 5_000 });
+    await run(opener, ['-g', chatURL(link)], { timeout: 5_000 });
   }
+
+  // Hands a batch to the linked chat and says how, as a notification reason. A Claude chat
+  // with a listener wakes itself. Otherwise the chat opens in Claude Desktop, where its
+  // listener collects the feedback when the session starts.
+  async function deliver(link, message) {
+    if (link.provider === 'codex') {
+      await queueCodex(link, message);
+      return link.role === 'reviewer' ? 'codex-requested' : 'codex-feedback';
+    }
+    if (claudeListeners.signal(link.thread)) return 'claude-sent';
+    if (await resumeInDesktop({ claude, claudeHome, thread: link.thread })) return 'claude-opened';
+    await run(opener, [chatURL(link)], { timeout: 5_000 });
+    return 'claude-waiting';
+  }
+
+  // Background review sessions only exist in the terminal, so those open the dashboard.
+  const notificationTarget = (link) =>
+    link.provider === 'claude' && link.attach_id ? origin() : chatURL(link);
 
   async function notify(link, message) {
     if (!existsSync(notifier)) return;
@@ -46,7 +66,7 @@ export function createAgents({
         '-message',
         message,
         '-open',
-        link.provider === 'claude' ? origin() : chatReference(link),
+        notificationTarget(link),
       ],
       { timeout: 5_000 },
     ).catch(() => {});
@@ -109,7 +129,7 @@ export function createAgents({
   }
 
   return Object.freeze({
-    queueCodex,
+    deliver,
     openCodex,
     notify,
     startReview,

@@ -45,10 +45,10 @@ async function canDeliver(rows, link, event) {
 
 async function archiveWatch(rows, link, event) {
   const { status } = await deliveryTransition(event, { type: 'archived' });
-  if (!(await rows.addDelivery({ ...event, status }))) return false;
+  if (!(await rows.addDelivery({ ...event, status }))) return;
 
   await endWatch(rows, link.id, event.kind, event.received);
-  if (event.kind !== 'merged' || !(await isSinglePRReview(rows, link))) return false;
+  if (event.kind !== 'merged' || !(await isSinglePRReview(rows, link))) return;
 
   await rows.addDelivery({
     ...event,
@@ -56,7 +56,6 @@ async function archiveWatch(rows, link, event) {
     kind: 'archive-ready',
     ready: Date.now(),
   });
-  return true;
 }
 
 async function transitionBatch(rows, deliveries, transition) {
@@ -65,7 +64,7 @@ async function transitionBatch(rows, deliveries, transition) {
   }
 }
 
-export function createInbox({ store, batchMs, changed, scheduleDelivery, notify, reviewSkill }) {
+export function createInbox({ store, batchMs, changed, scheduleDelivery, reviewSkill }) {
   async function formatMessage(rows, link, events) {
     if (link.role !== 'reviewer') return chatMessage(link, events);
     const skill = reviewSkill(link.provider, await rows.reviewSkill());
@@ -73,17 +72,11 @@ export function createInbox({ store, batchMs, changed, scheduleDelivery, notify,
   }
 
   async function receive(batch, { fromRelay = false } = {}) {
-    const { ids, alerts, archiveAlerts } = await store.transaction(async (rows) => {
+    return store.transaction(async (rows) => {
       if (fromRelay && (await rows.deliveryMode()) !== 'push') {
-        return {
-          ids: batch.map((event) => event?.id).filter((id) => typeof id === 'string'),
-          alerts: [],
-          archiveAlerts: [],
-        };
+        return batch.map((event) => event?.id).filter((id) => typeof id === 'string');
       }
       const ids = [];
-      const unread = new Set();
-      const archiveAlerts = [];
       for (const raw of batch) {
         const event = incoming(raw, Date.now() + batchMs);
         if (!event) continue;
@@ -92,24 +85,14 @@ export function createInbox({ store, batchMs, changed, scheduleDelivery, notify,
         if (link?.status !== 'open') continue;
         if (feedbackKinds.includes(event.kind) && !event.ref) continue;
         if (event.kind === 'merged' || event.kind === 'closed') {
-          const queuedArchiveNote = await archiveWatch(rows, link, event);
-          if (queuedArchiveNote && link.provider === 'claude') archiveAlerts.push(link.id);
+          await archiveWatch(rows, link, event);
           continue;
         }
-        const firstUnread = link.provider === 'claude' && !(await rows.pendingDelivery(link.id));
         if (!(await rows.addDelivery(event))) continue;
-        if (firstUnread) unread.add(link.id);
         await rows.postponeNewDeliveries(event.ready, link.id);
       }
-      const alerts = [];
-      for (const id of unread) {
-        if ((await rows.watch(id)).status === 'open') alerts.push(id);
-      }
-      return { ids, alerts, archiveAlerts };
+      return ids;
     });
-    for (const id of alerts) notify(id, 'claude-feedback');
-    for (const id of archiveAlerts) notify(id, 'archive-ready');
-    return ids;
   }
 
   async function takeClaudeFeedback({ session }) {
@@ -136,7 +119,7 @@ export function createInbox({ store, batchMs, changed, scheduleDelivery, notify,
   }
 
   async function retryDelivery(id, input) {
-    const target = await store.transaction(async (rows) => {
+    await store.transaction(async (rows) => {
       const event = await rows.delivery(id);
       if (!event) throw new InputError('Delivery not found.', 404);
       const link = await rows.watch(event.link);
@@ -154,18 +137,14 @@ export function createInbox({ store, batchMs, changed, scheduleDelivery, notify,
         throw new InputError('This delivery changed. Check its latest status.', 409);
       }
       await rows.setDelivery(id, next);
-      return { link, archiveNote: event.kind === 'archive-ready' };
     });
-    if (target.link.provider === 'claude') {
-      notify(target.link.id, target.archiveNote ? 'archive-ready' : 'claude-requeued');
-    }
     await scheduleDelivery();
     changed();
   }
 
   function nextBatch(at) {
     return store.transaction(async (rows) => {
-      const id = await rows.nextCodexLink(at);
+      const id = await rows.nextDeliveryLink(at);
       if (!id) return null;
       const watch = await rows.watch(id);
       const events = await rows.readyDeliveries(id, at);

@@ -28,6 +28,16 @@ test('init installs both agents without replacing existing hooks, settings or a 
   const managed = {
     hooks: [{ type: 'command', command: "PR_CHAT_INIT=1 '/path/to/cli.js' hook claude" }],
   };
+  const oldPickup = {
+    matcher: 'startup|resume',
+    hooks: [
+      {
+        type: 'command',
+        command: "REVIEW_RELAY_INIT=1 '/path/to/cli.js' hook claude",
+        timeout: 25,
+      },
+    ],
+  };
   await mkdir(join(codex, 'skills', 'review-relay'), { recursive: true });
   await mkdir(claude, { recursive: true });
   await writeFile(personal, 'My personal skill');
@@ -37,7 +47,10 @@ test('init installs both agents without replacing existing hooks, settings or a 
   );
   await writeFile(
     settings,
-    JSON.stringify({ theme: 'dark', hooks: { Stop: [original], UserPromptSubmit: [managed] } }),
+    JSON.stringify({
+      theme: 'dark',
+      hooks: { Stop: [original], UserPromptSubmit: [managed], SessionStart: [oldPickup] },
+    }),
   );
 
   execFileSync(process.execPath, [cli, 'init'], { env });
@@ -49,18 +62,22 @@ test('init installs both agents without replacing existing hooks, settings or a 
   assert.deepEqual(JSON.parse(codexConfig).hooks.PostToolUse, [legacyPostToolUse]);
   const { theme, hooks: claudeHooks } = JSON.parse(claudeConfig);
   assert.equal(theme, 'dark');
-  assert.deepEqual(claudeHooks.Stop, [original]);
   assert.equal(claudeHooks.UserPromptSubmit.length, 1);
   assert.match(claudeHooks.UserPromptSubmit[0].hooks[0].command, /^REVIEW_RELAY_INIT=1 /);
-  const handler = claudeHooks.SessionStart[0].hooks[0];
-  assert.equal(handler.async, undefined);
-  assert.equal(
-    execFileSync('/bin/sh', ['-c', handler.command], {
-      input: '{}',
-      encoding: 'utf8',
-    }),
-    '',
-  );
+  // The old SessionStart pickup becomes the listener, and Stop gets one after the user's hook.
+  assert.equal(claudeHooks.SessionStart.length, 1);
+  assert.equal(claudeHooks.Stop.length, 2);
+  assert.deepEqual(claudeHooks.Stop[0], original);
+  for (const handler of [claudeHooks.SessionStart[0].hooks[0], claudeHooks.Stop[1].hooks[0]]) {
+    assert.deepEqual(Object.keys(handler).sort(), ['asyncRewake', 'command', 'timeout', 'type']);
+    assert.equal(handler.asyncRewake, true);
+    assert.equal(handler.timeout, 604_800);
+    assert.match(handler.command, /^REVIEW_RELAY_INIT=1 .* hook claude-listen$/);
+    assert.equal(
+      execFileSync('/bin/sh', ['-c', handler.command], { input: '{}', encoding: 'utf8' }),
+      '',
+    );
+  }
 
   execFileSync(process.execPath, [cli, 'init'], { env });
   assert.equal(await readFile(hooks, 'utf8'), codexConfig);

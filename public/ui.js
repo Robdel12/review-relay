@@ -51,15 +51,13 @@ function anchor(url, content, name) {
   return element;
 }
 
-function claudeCommandButton(link, label, style) {
+// Background review sessions only exist in the terminal.
+function attachButton(link, label, style) {
   const button = node('button', style, label);
   button.type = 'button';
-  const verb = link.attach_id ? 'attach' : 'resume';
-  button.setAttribute('aria-label', `Copy Claude Code ${verb} command for PR #${link.number}`);
+  button.setAttribute('aria-label', `Copy Claude Code attach command for PR #${link.number}`);
   button.addEventListener('click', async () => {
-    const command = link.attach_id
-      ? `claude attach ${link.attach_id}`
-      : `claude --resume ${link.thread}`;
+    const command = `claude attach ${link.attach_id}`;
     try {
       await navigator.clipboard.writeText(command);
       toast('Claude Code command copied.');
@@ -93,8 +91,9 @@ function toast(message) {
 }
 
 function chatAction(item, label, className) {
-  if (item.provider === 'claude') return claudeCommandButton(item, label, className);
-  return anchor(`codex://threads/${item.thread}`, label, className);
+  return item.attach_id
+    ? attachButton(item, label, className)
+    : anchor(item.chatURL, label, className);
 }
 
 function cord(plugged) {
@@ -144,9 +143,9 @@ function row(link, mode, entering) {
   const actions = node('div', 'pr-options');
   actions.append(cord(open));
   const claude = link.provider === 'claude';
-  const label = claude ? `Copy ${link.attach_id ? 'attach' : 'resume'} command` : 'Open in Codex';
-  const chat = chatAction(link, label, 'jack');
-  if (!claude) chat.setAttribute('aria-label', `Open Codex chat for PR #${link.number}`);
+  const app = claude ? 'Claude' : 'Codex';
+  const chat = chatAction(link, link.attach_id ? 'Copy attach command' : `Open in ${app}`, 'jack');
+  if (!link.attach_id) chat.setAttribute('aria-label', `Open ${app} chat for PR #${link.number}`);
   actions.append(chat);
   if (open) {
     const stop = node('button', 'unplug', 'Unplug');
@@ -200,14 +199,14 @@ function eventRow(event) {
   line.append(pr);
   const status =
     event.status === 'pending'
-      ? claude
-        ? 'Waiting for Claude Code'
-        : event.sentAt
-          ? 'Requeueing'
-          : 'Waiting'
-      : event.kind === 'review-queued'
-        ? 'Queued in Codex'
-        : (statusLabels[event.status] ?? event.status);
+      ? event.sentAt
+        ? 'Requeueing'
+        : 'Waiting'
+      : event.status === 'queued' && claude
+        ? 'Sent to Claude Code'
+        : event.kind === 'review-queued'
+          ? 'Queued in Codex'
+          : (statusLabels[event.status] ?? event.status);
   const metadata = node('div', 'meta');
   const statusText = node('span', 'event-status', status);
   if (event.sentAt) statusText.title = `Last sent ${dates.format(event.sentAt)}`;

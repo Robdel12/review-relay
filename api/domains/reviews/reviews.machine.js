@@ -39,6 +39,8 @@ const queued = {
   }),
 };
 
+const delivered = { target: 'delivered', context: (args) => ({ sentAt: sentAt(args) }) };
+
 const retry = {
   target: 'pending',
   context: ({ event }) => ({ attempts: 0, ready: event.at }),
@@ -64,7 +66,7 @@ export const delivery = defineMachine(
       pending: {
         on: {
           accepted: queued,
-          delivered: { target: 'delivered', context: (args) => ({ sentAt: sentAt(args) }) },
+          delivered,
           cancelled: { target: 'skipped' },
           archived: { target: 'archived' },
           rejected: ({ context, event }) => {
@@ -80,7 +82,8 @@ export const delivery = defineMachine(
         },
       },
       failed: { on: { retry, cancelled: { target: 'skipped' } } },
-      queued: { on: { retry } },
+      // A Claude chat picks up feedback after Relay hands it over.
+      queued: { on: { retry, delivered } },
       delivered: { on: { retry } },
       // A call already in flight can report acceptance after the watch was stopped.
       skipped: { on: { accepted: queued } },

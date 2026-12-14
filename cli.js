@@ -116,19 +116,36 @@ function hookLinks(input, provider) {
   }
 }
 
-async function hook(provider = 'codex') {
-  let input;
-  try {
-    let raw = '';
-    for await (const chunk of process.stdin) {
-      raw += chunk;
-      if (raw.length > 2_000_000) return;
-    }
-    input = JSON.parse(raw);
-  } catch {
-    return;
+// Reads a hook's input when it names a valid session.
+async function readHookInput() {
+  let raw = '';
+  for await (const chunk of process.stdin) {
+    raw += chunk;
+    if (raw.length > 2_000_000) return null;
   }
-  if (typeof input?.session_id !== 'string' || !uuid.test(input.session_id)) return;
+  try {
+    const input = JSON.parse(raw);
+    return typeof input?.session_id === 'string' && uuid.test(input.session_id) ? input : null;
+  } catch {
+    return null;
+  }
+}
+
+// Picks up the feedback waiting for a Claude Code session, as text for Claude.
+async function claudeFeedback(session, instruction, timeout) {
+  const { messages } = await api('/api/claude/feedback', { session }, timeout).catch(() => ({
+    messages: [],
+  }));
+  if (!messages.length) return '';
+  return [
+    `Review Relay delivered new GitHub activity for the PR linked to this chat. ${instruction}`,
+    ...messages,
+  ].join('\n\n');
+}
+
+async function hook(provider = 'codex') {
+  const input = await readHookInput();
+  if (!input) return;
   const event = input.hook_event_name;
   // Codex keeps the parent chat in session_id and puts the child in agent_id.
   if (
@@ -156,23 +173,44 @@ async function hook(provider = 'codex') {
     );
     output.systemMessage = messages.join('\n');
   }
-  if (provider === 'claude' && ['SessionStart', 'UserPromptSubmit'].includes(event)) {
-    try {
-      const { messages } = await api('/api/claude/feedback', { session: input.session_id }, 1200);
-      if (messages.length) {
-        output.hookSpecificOutput = {
-          hookEventName: event,
-          additionalContext: [
-            'There’s new GitHub activity for the PR linked to this chat. Address it when it fits the user’s current request. Otherwise mention it briefly and continue with their task.',
-            ...messages,
-          ].join('\n\n'),
-        };
-      }
-    } catch {
-      // Claude can continue if the local app is offline.
+  // The listener delivers feedback to idle chats. This catches anything still waiting when
+  // the user sends a prompt first.
+  if (provider === 'claude' && event === 'UserPromptSubmit') {
+    const additionalContext = await claudeFeedback(
+      input.session_id,
+      'Handle it in this turn alongside the user’s request. If it conflicts with what they asked, tell them it’s waiting.',
+      1200,
+    );
+    if (additionalContext) {
+      output.hookSpecificOutput = { hookEventName: 'UserPromptSubmit', additionalContext };
     }
   }
   if (Object.keys(output).length) console.log(JSON.stringify(output));
+}
+
+// Runs as an asyncRewake hook for the life of a Claude Code session. Review Relay writes to
+// the stream when feedback is waiting. Exiting with code 2 hands the feedback to Claude and
+// wakes the session.
+async function listen() {
+  const input = await readHookInput();
+  if (!input || input.agent_id) return;
+  const parent = process.ppid;
+  const response = await fetch(`${origin}/api/claude/listen?session=${input.session_id}`).catch(
+    () => null,
+  );
+  if (!response?.ok) return;
+  for await (const _signal of response.body) {
+    // Claude Code exited without stopping this hook. Leave the feedback for the next session.
+    if (process.ppid !== parent) return;
+    const feedback = await claudeFeedback(
+      input.session_id,
+      'Work through it now, then summarize what you did.',
+    );
+    if (!feedback) continue;
+    process.stderr.write(feedback);
+    process.exitCode = 2;
+    return;
+  }
 }
 
 function activeChat() {
@@ -183,6 +221,7 @@ function activeChat() {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (command === 'hook' && args[0] === 'claude-listen') return listen();
   if (command === 'hook' && (args.length === 0 || args[0] === 'claude')) return hook(args[0]);
   if (command === 'init') return init(args[0] ?? 'both', port);
   if (command === 'start') return import('./app.js');
