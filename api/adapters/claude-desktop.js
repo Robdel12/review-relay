@@ -35,6 +35,14 @@ async function sessionDirectory(claudeHome, thread) {
   return null;
 }
 
+const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
+// BSD script (macOS) takes the command as arguments; util-linux script takes one shell string.
+const scriptArgs = (command) =>
+  process.platform === 'darwin'
+    ? ['-q', '/dev/null', ...command]
+    : ['-q', '-e', '-c', command.map(shellQuote).join(' '), '/dev/null'];
+
 // Moves a Claude Code session that isn't running into Claude Desktop. Claude Code refuses
 // when the app or a terminal already has the session open, and this returns false.
 export async function resumeInDesktop({ claude, claudeHome, thread }) {
@@ -42,15 +50,11 @@ export async function resumeInDesktop({ claude, claudeHome, thread }) {
   if (!cwd) return false;
   // `claude --desktop` needs a terminal, so give it one with script(1). script itself needs
   // stdin to be a file rather than the socket execFile would give it.
-  const child = spawn(
-    '/usr/bin/script',
-    ['-q', '/dev/null', claude, '--desktop', '--resume', thread],
-    {
-      cwd,
-      timeout: 20_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    },
-  );
+  const child = spawn('script', scriptArgs([claude, '--desktop', '--resume', thread]), {
+    cwd,
+    timeout: 20_000,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
   const [output] = await Promise.all([text(child.stdout), once(child, 'close')]).catch(() => ['']);
   return /Opening session [a-f0-9-]+ in Claude Desktop/i.test(stripVTControlCharacters(output));
 }
