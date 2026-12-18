@@ -179,6 +179,19 @@ test('starts fresh review chats, links the actual agent session, and remembers l
             return { thread: { id: threadId } };
           },
           'thread/queue/add': () => ({ queuedSubmission: {} }),
+          'thread/queue/list': ({ threadId }) => {
+            const opened = readFileSync(${JSON.stringify(openLog)}, 'utf8')
+              .trim().split('\\n').map(JSON.parse)
+              .filter((args) => args.includes('codex://threads/' + threadId));
+            const queued = readLog().find((row) =>
+              row.method === 'thread/queue/add' && row.params.threadId === threadId
+            );
+            const pending = threadId === '${codexId}' && opened.length < 2 && queued;
+            return {
+              data: pending ? [{ clientUserMessageId: queued.params.clientUserMessageId }] : [],
+              nextCursor: null,
+            };
+          },
         };
         createInterface({ input: process.stdin })
           .on('line', (line) => {
@@ -403,6 +416,15 @@ test('starts fresh review chats, links the actual agent session, and remembers l
     path: skill,
   });
 
+  await waitForOpen(codexId, 2);
+  const afterWake = await requests();
+  assert.ok(
+    afterWake.some(
+      ({ method, params }) => method === 'thread/queue/list' && params.threadId === codexId,
+    ),
+  );
+  assert.equal(afterWake.filter(({ method }) => method === 'thread/queue/add').length, 1);
+
   const approval = { pr: `https://github.com/${repo}/pull/2`, head, chat: codexId };
   const changeRequest = { ...approval, event: 'REQUEST_CHANGES' };
   await post('/api/approval-check', approval, 403);
@@ -454,7 +476,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   await waitFor((view) =>
     view.events.some(({ number, status }) => number === 2 && status === 'queued'),
   );
-  await waitForOpen(codexId, 2);
+  await waitForOpen(codexId, 3);
   const queued = JSON.parse(await readFile(codexLog, 'utf8'));
   assert.deepEqual(queued.slice(0, 3), ['queue', '--thread', codexId]);
   const followUp = queued[queued.indexOf('--message') + 1];
@@ -614,6 +636,7 @@ test('starts fresh review chats, links the actual agent session, and remembers l
   assert.equal(await readFile(writeLog, 'utf8'), '');
   const opened = (await readFile(openLog, 'utf8')).trim().split('\n').map(JSON.parse);
   assert.deepEqual(opened, [
+    ['-g', `codex://threads/${codexId}`],
     ['-g', `codex://threads/${codexId}`],
     ['-g', `codex://threads/${codexId}`],
     ['-g', `codex://threads/${fallbackId}`],

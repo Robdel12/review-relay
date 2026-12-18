@@ -161,7 +161,7 @@ export function createDiscovery({
         pullRequest: { ...fields, login },
       });
       if (!launch) return null;
-      const { thread, attachId } = launch;
+      const { thread, attachId, submissionId } = launch;
       const watch = {
         ...fields,
         id,
@@ -191,7 +191,7 @@ export function createDiscovery({
         return linkedId;
       });
       await watchChanged();
-      return linked;
+      return linked ? { id: linked, submissionId } : null;
     } catch (error) {
       if (reserved) await store.transaction((rows) => rows.setReviewStart(fields, 'failed'));
       throw error;
@@ -215,8 +215,8 @@ export function createDiscovery({
       let failed = false;
       for (const number of numbers) {
         try {
-          const id = await startReview(config, number);
-          if (id) await notify(id);
+          const launch = await startReview(config, number);
+          if (launch) await notify(launch);
         } catch (error) {
           failed = true;
           logger.warn('review-discovery.pr.failed', {

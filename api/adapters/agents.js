@@ -5,7 +5,7 @@ import { promisify, stripVTControlCharacters } from 'node:util';
 import { chatURL, defaultReviewSkill, skillName, uuid } from '../../protocol.js';
 import { firstReviewMessage, skillInstruction } from '../domains/reviews/feedback.js';
 import { resumeInDesktop } from './claude-desktop.js';
-import { prepareCodexReview } from './codex-session.js';
+import { codexSubmissionPending, prepareCodexReview } from './codex-session.js';
 
 const run = promisify(execFile);
 
@@ -131,6 +131,8 @@ export function createAgents({
   return Object.freeze({
     deliver,
     openCodex,
+    codexSubmissionPending: ({ thread }, submissionId) =>
+      codexSubmissionPending({ codex, codexHome, cwd: codexHome }, thread, submissionId),
     notify,
     startReview,
     reviewSkill,

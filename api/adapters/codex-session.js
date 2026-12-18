@@ -134,15 +134,28 @@ export async function prepareCodexReview({
   });
   if (!threadId) return null;
 
+  const submissionId = randomUUID();
   // Wait for the creator to release the writer lock before enqueueing the first turn.
   await withCodexServer(server, async (request) => {
     const { thread } = await request('thread/read', { threadId, includeTurns: false });
     if (thread?.id !== threadId) throw new Error('Codex chat was not saved');
     await request('thread/queue/add', {
       threadId,
-      clientUserMessageId: randomUUID(),
+      clientUserMessageId: submissionId,
       input: [{ type: 'text', text }, ...(skill ? [skill] : [])],
     });
   });
-  return { thread: threadId };
+  return { thread: threadId, submissionId };
+}
+
+export function codexSubmissionPending(server, threadId, submissionId) {
+  return withCodexServer(server, async (request) => {
+    let cursor = null;
+    do {
+      const { data, nextCursor } = await request('thread/queue/list', { threadId, cursor });
+      if (data.some((item) => item.clientUserMessageId === submissionId)) return true;
+      cursor = nextCursor;
+    } while (cursor);
+    return false;
+  });
 }

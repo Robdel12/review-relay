@@ -6,6 +6,7 @@ export const wakeKey = 'wake';
 const queue = localQueue({ name: 'review-relay' });
 const wakeQueue = localQueue({ name: queue.name, coalesceKey: wakeKey });
 const empty = z.strictObject({});
+const codexWakeDelays = [5000, 15_000, 60_000];
 
 export const pollReviews = defineJob({
   name: 'reviews.poll',
@@ -46,9 +47,18 @@ export const discoverReviews = defineJob({
   queue: wakeQueue,
   state: state.derived({ from: ['events', 'links', 'review_starts', 'settings'] }),
   async run({ services: { reviews }, logger, jobs }) {
-    await reviews.discovery.run(logger, (id) =>
-      jobs.enqueue(notifyAgent, { id, reason: 'review-started' }),
-    );
+    await reviews.discovery.run(logger, async ({ id, submissionId }) => {
+      await jobs.enqueue(notifyAgent, { id, reason: 'review-started' });
+      if (submissionId) {
+        await jobs.enqueue(
+          checkCodexStart,
+          { id, submissionId, check: 0 },
+          {
+            runAt: new Date(Date.now() + codexWakeDelays[0]),
+          },
+        );
+      }
+    });
   },
 });
 
@@ -132,5 +142,60 @@ export const notifyAgent = defineJob({
       },
     );
     await reviews.agents.notify(link, codexNotice(input.reason, opened));
+  },
+});
+
+export const checkCodexStart = defineJob({
+  name: 'reviews.checkCodexStart',
+  input: z.strictObject({
+    id: z.string().regex(uuid),
+    submissionId: z.string().regex(uuid),
+    check: z
+      .number()
+      .int()
+      .min(0)
+      .max(codexWakeDelays.length - 1),
+  }),
+  queue,
+  state: state.derived({ from: ['links'] }),
+  async run({ services: { reviews }, input, logger, jobs }) {
+    const link = await reviews.watchForNotice(input.id);
+    if (link?.status !== 'open' || link.provider !== 'codex') return;
+
+    let pending;
+    try {
+      pending = await reviews.agents.codexSubmissionPending(link, input.submissionId);
+    } catch (error) {
+      logger.warn('codex.queue.check_failed', {
+        number: link.number,
+        code: error.code ?? error.name,
+      });
+    }
+    if (pending === false || (await reviews.watchForNotice(input.id))?.status !== 'open') return;
+
+    const nextCheck = input.check + 1;
+    if (nextCheck === codexWakeDelays.length) {
+      logger.warn('codex.review.start_unconfirmed', { number: link.number });
+      await reviews.agents.notify(
+        link,
+        'Review start is unconfirmed. Open the linked chat to check.',
+      );
+      return;
+    }
+
+    if (pending) {
+      try {
+        await reviews.agents.openCodex(link);
+      } catch (error) {
+        logger.warn('codex.open.failed', { number: link.number, code: error.code ?? error.name });
+      }
+    }
+    await jobs.enqueue(
+      checkCodexStart,
+      { ...input, check: nextCheck },
+      {
+        runAt: new Date(Date.now() + codexWakeDelays[nextCheck]),
+      },
+    );
   },
 });

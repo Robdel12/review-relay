@@ -465,6 +465,11 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       /After pushing the verified fix.*Use gh to request re-review on GitHub only from the authors of the linked changes-requested reviews whose feedback you addressed/,
     );
     assert.match(changesContext, /Skip anyone with a pending review request/);
+    assert.match(
+      changesContext,
+      /clean worktree on the PR’s head branch or a local branch tracking it/,
+    );
+    assert.match(changesContext, /exact head SHA before applying fixes and running focused tests/);
     const conversationContext = authorFollowUps.find((message) =>
       message.includes('#issuecomment-26'),
     );
@@ -541,6 +546,15 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     assert.match(authorWake.stderr, /^Review Relay delivered new GitHub activity/);
     assert.match(authorWake.stderr, /\/pull\/3#pullrequestreview-30/);
     assert.doesNotMatch(authorWake.stderr, /\/pull\/4/);
+    assert.ok(
+      authorWake.stderr.includes(
+        `Check the linked path ${JSON.stringify(await realpath(temp))} first.`,
+      ),
+    );
+    assert.match(
+      authorWake.stderr,
+      /create an isolated worktree at the PR head.*Leave local changes alone/,
+    );
     assert.match(
       authorWake.stderr,
       /you may use git to commit.*push them to the existing PR branch/,
