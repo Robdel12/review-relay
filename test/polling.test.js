@@ -451,7 +451,10 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     );
     const authorFollowUps = rows.filter((row) => row.chat === authorChat).map((row) => row.message);
     const authorMessages = authorFollowUps.join('\n');
-    assert.match(authorMessages, /you may use git to commit.*push them to the existing PR branch/);
+    assert.match(
+      authorMessages,
+      /Once the focused tests pass, commit the fixes and push them to the existing PR branch/,
+    );
     assert.match(authorMessages, /Leave replies and thread resolutions for me/);
     assert.match(
       authorMessages,
@@ -460,11 +463,6 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     const changesContext = authorFollowUps.find((message) =>
       message.includes('#pullrequestreview-12'),
     );
-    assert.match(
-      changesContext,
-      /After pushing the verified fix.*Use gh to request re-review on GitHub only from the authors of the linked changes-requested reviews whose feedback you addressed/,
-    );
-    assert.match(changesContext, /Skip anyone with a pending review request/);
     assert.match(
       changesContext,
       /clean worktree on the PR’s head branch or a local branch tracking it/,
@@ -478,12 +476,21 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
       conversationContext,
       /confirm the PR is open and its head matches the commit you pushed/,
     );
-    assert.match(
-      conversationContext,
-      /After pushing the verified fix.*PR conversation comments that explicitly request revisions whose feedback you addressed/,
-    );
-    const inlineContext = authorFollowUps.find((message) => message.includes('#discussion_r15'));
-    assert.match(inlineContext, /Leave review requests for me/);
+    for (const reference of [
+      '#pullrequestreview-12',
+      '#pullrequestreview-14',
+      '#issuecomment-26',
+      '#discussion_r15',
+    ]) {
+      const message = authorFollowUps.find((followUp) => followUp.includes(reference));
+      assert.match(
+        message,
+        /After pushing the verified fix.*Use gh to request re-review on GitHub only from the authors of the linked feedback you fixed/,
+      );
+      assert.match(message, /Skip pending requests.*already approved the new head/);
+      assert.match(message, /Verify the requests on GitHub/);
+    }
+    assert.doesNotMatch(authorMessages, /Leave review requests for me/);
     const feedbackLinks = Array.from(
       authorMessages.matchAll(/#(?:pullrequestreview-\d+|discussion_r\d+|issuecomment-\d+)/g),
       (match) => match[0],
@@ -557,7 +564,7 @@ require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(
     );
     assert.match(
       authorWake.stderr,
-      /you may use git to commit.*push them to the existing PR branch/,
+      /Once the focused tests pass, commit the fixes and push them to the existing PR branch/,
     );
     assert.match(authorWake.stderr, /Use gh to request re-review on GitHub/);
     assert.equal(hook(claudeAuthor, 'UserPromptSubmit', { prompt: 'Continue' }), '');
